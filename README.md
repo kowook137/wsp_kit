@@ -47,7 +47,7 @@ python -m venv --system-site-packages .venv          # on top of an env with tor
 | `wsp_kit/edits/` | the edit library (also shipped to agents as `wslib/wspedit`): affine_input, ridge_refit, residual_block, virtual_obs, capacity, closed_form |
 | `wsp_kit/kb/` | KB schema, search, draft/approve |
 | `wsp_kit/runner/` | jobs and workspaces, the agent's `./tool`, sandbox, permission settings, async driver, leak test |
-| `wsp_kit/plugins/` | policy adapters: `ode` (complete, with declarative extensions), `act` and `mlp` (load / inspect / plan / patch) |
+| `wsp_kit/plugins/` | policy adapters: `ode` (complete, with declarative extensions), `img_ode` / `img_act`, `assemble_nist` (AssembleNIST PPO actor, deterministic mean, extensions, frame 30 / wsp-obsx 39), `act` and `mlp` (load / inspect / plan / patch) |
 | `kb/entries`, `kb/pending`, `kb/templates` | the knowledge base |
 | `RECIPE.md` | the procedure (also the body of every agent TASK) |
 | `testbed/pih_sim/` | MuJoCo peg-in-hole cell: operator emulator, holdout judge, dataset export (kit testing only) |
@@ -148,6 +148,9 @@ Final judgement belongs to humans and operating metrics: success, takt and reten
 - **`scripts/accept_reproduce_c10b.py`** reproduces the earlier C10 agent-B repair through the kit:
   - same base and same patch give identical tensors;
   - all 1200 holdout episodes (r1/r5/r10 × base/v13) give identical outcomes.
+- **`testbed/assemble_nist`**: AssembleNIST cell on the lab server: `make_job.py` (job from N dev failures + training-bank
+  reference rollouts), `operator.py` (serve requests on the next unused dev episodes; holdout `judge`), `kitlog.py`
+  (trajectory -> kit log converter, also run on the cell). Cell-side code: `nist_tb1/code/nist_kitlog.py`, `wsp_nist/hook.py`.
 - **`testbed/pih_sim`** emulates a real cell:
   - `operator.py` claims approved requests and returns logs;
   - `judge.py` is the held-out judgement;

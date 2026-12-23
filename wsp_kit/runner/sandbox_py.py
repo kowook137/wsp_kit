@@ -62,6 +62,11 @@ def main():
     sys.argv = sys.argv[2:]
     sys.path[:0] = [WS, os.path.join(WS, "wslib")]
     import numpy, torch, ctypes  # noqa: F401  (pre-import: their dlopen happens before the hook)
+    for extra in ("torchvision", "PIL.Image"):       # optional packages with native code (image policies)
+        try:
+            __import__(extra)
+        except ImportError:
+            pass
     sys.addaudithook(hook)
     import runpy
     runpy.run_path(script, run_name="__main__")

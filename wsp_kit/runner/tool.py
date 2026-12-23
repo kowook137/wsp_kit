@@ -21,6 +21,13 @@ HELP = """commands (models are names in ./models/, log batches are names in ./lo
   request <model> --n N [--note TEXT] [--speed_scale S] [--supervised_first K]
                                                file a rollout request (needs a passing gate; charged now). Then end
                                                your turn: you are resumed when the operator has uploaded the logs.
+  slotcheck <model> [--logs B ...] [--slot nearest|0|1|2|all] [--max_states N]
+                                               set-input policies: on logged states keep ONE occupied slot (the
+                                               others emptied) and report max/p99 |delta a| vs the single-part
+                                               reference policy on that slot's part (nearest = part nearest the TCP)
+  frames <batch> <episode id> [--steps S ...] [--every N] [--max 24]
+                                               camera frames of a logged episode (image policies) -> a PNG contact
+                                               sheet in reports/ that you can open (Read) and look at
   py <script.py> [args]                        run your own analysis script (sandboxed: workspace files + numpy/torch)
   submit <model>                               mark the final model (the last submit counts)
 """
@@ -54,9 +61,17 @@ def _logdirs(ws, names):
     return out
 
 
+_ADAPTER = []
+
+
 def _load(dirs):
+    """Episodes + layout; logs in another layout than the policy's (e.g. single-part reference rollouts for a set
+    policy) are mapped by the adapter's adapt_episodes() when it has one."""
     from ..core.episode import load_logs
-    return load_logs([str(d) for d in dirs])
+    eps, lay = load_logs([str(d) for d in dirs])
+    if _ADAPTER and hasattr(_ADAPTER[0], "adapt_episodes"):
+        eps, lay = _ADAPTER[0].adapt_episodes(eps, lay)
+    return eps, lay
 
 
 def _model(ws, name):
@@ -101,6 +116,7 @@ def main():
     cmd = argv[0] if argv else "help"; rest = argv[1:]; t0 = time.time(); rec = dict(cmd=cmd, args=rest)
     from ..core.store import ModelStore
     store = ModelStore(jd / "store")
+    _ADAPTER[:] = [store.adapter]
     try:
         newlogs = _sync_logs(jd, ws)
         if newlogs:
@@ -255,6 +271,18 @@ def main():
             print(f"request {r['id']} filed: {m} x {a.n}. It now waits for human approval and robot time; the logs will appear in "
                   f"logs/{r['id']}/. Update JOURNAL.md and end your turn now.")
             rec["episodes"] = a.n; rec["result"] = r["id"]
+        elif cmd == "slotcheck":
+            if not hasattr(store.adapter, "slotcheck"):
+                raise SystemExit("slotcheck applies to set-input policies only")
+            ap = argparse.ArgumentParser(prog="slotcheck"); ap.add_argument("model"); ap.add_argument("--logs", nargs="*")
+            ap.add_argument("--slot", default="nearest", choices=["nearest", "0", "1", "2", "all"]); ap.add_argument("--max_states", type=int, default=4000)
+            a = ap.parse_args(rest)
+            eps, _ = _load(_logdirs(ws, a.logs))
+            print(json.dumps(store.adapter.slotcheck(store.load(_model(ws, a.model)), store.meta, eps, a.slot, a.max_states), indent=1))
+        elif cmd == "frames":
+            ap = argparse.ArgumentParser(prog="frames"); ap.add_argument("batch"); ap.add_argument("ep"); ap.add_argument("--steps", nargs="*", type=int)
+            ap.add_argument("--every", type=int); ap.add_argument("--max", type=int, default=24); a = ap.parse_args(rest)
+            print(_frames(ws, a))
         elif cmd == "py":
             if not rest:
                 raise SystemExit("usage: py <script.py> [args]")
@@ -262,7 +290,7 @@ def main():
             if not str(sp).startswith(str(ws)):
                 raise SystemExit("script must be inside the workspace")
             r = subprocess.run(_sandbox_cmd(ws, sp, rest[1:]), capture_output=True, text=True, timeout=900, cwd=ws,
-                               env={"OMP_NUM_THREADS": "4", "PATH": "/usr/bin:/bin"})
+                               env={"OMP_NUM_THREADS": "8", "PATH": "/usr/bin:/bin"})
             out = _clean(r.stdout + ("\n[stderr]\n" + r.stderr if r.stderr else ""))
             print(out[-20000:]); print(f"[output truncated: {len(out)} chars]" if len(out) > 20000 else "", end="")
         elif cmd == "submit":
@@ -285,10 +313,58 @@ def main():
             f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **rec}, default=str) + "\n")
 
 
+def _frames(ws, a):
+    """Contact sheet: one row per selected step, cameras side by side, labelled with step and time."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    d = _logdirs(ws, [a.batch])[0]
+    from ..core.episode import EpisodeLog
+    eps = EpisodeLog(d).load(ids={a.ep})
+    if not eps:
+        raise SystemExit(f"no episode {a.ep} in logs/{a.batch} (ids: {[m['id'] for m in EpisodeLog(d).metas()][:50]})")
+    ep = eps[0]; A = ep.arrays
+    cams = sorted(k[4:] for k in A if k.startswith("img_") and k != "img_step")
+    if not cams:
+        raise SystemExit("this log has no camera frames")
+    st = A["img_step"]
+    if a.steps:
+        pos = np.clip(np.searchsorted(st, a.steps, side="right") - 1, 0, len(st) - 1)
+    else:
+        every = a.every or max(1, int(np.ceil(len(st) / a.max)))
+        pos = np.arange(0, len(st), every)
+    pos = pos[:a.max]
+    h, w = A[f"img_{cams[0]}"].shape[1:3]; lab = 16; cols = 4
+    rows = int(np.ceil(len(pos) / cols)); cw = w * len(cams) + 6
+    sheet = Image.new("RGB", (cols * cw, rows * (h + lab)), (255, 255, 255)); dr = ImageDraw.Draw(sheet)
+    for j, p in enumerate(pos):
+        x0, y0 = (j % cols) * cw, (j // cols) * (h + lab)
+        for ci, c in enumerate(cams):
+            sheet.paste(Image.fromarray(A[f"img_{c}"][p]), (x0 + ci * w, y0 + lab))
+        t = float(A["t"][min(int(st[p]), len(A["t"]) - 1)])
+        dr.text((x0 + 2, y0 + 2), f"step {int(st[p])}  t={t:.2f}s", fill=(0, 0, 0))
+    out = ws / "reports" / f"frames_{a.batch}_{a.ep}_{int(st[pos[0]])}-{int(st[pos[-1]])}.png"
+    (ws / "reports").mkdir(exist_ok=True); sheet.save(out)
+    return (f"saved {out.relative_to(ws)} ({len(pos)} frames; columns per frame: {', '.join(cams)}; frames exist at steps "
+            f"{int(st[0])}, {int(st[1]) if len(st) > 1 else ''} ... {int(st[-1])}). Open it with your Read tool.")
+
+
+def _gate_exclude(ws):
+    """Specification jobs: job.json "gate_exclude" = {"file": <python file>, "fn": <name>} -> callable(obs rows) -> bool,
+    the region where the job asks for a change (excluded from the retention check)."""
+    from .workspace import job_for_ws
+    spec = job_for_ws(ws)[2].get("gate_exclude")
+    if not spec:
+        return None
+    import importlib.util
+    m = importlib.util.spec_from_file_location("gate_exclude_mod", spec["file"]); mod = importlib.util.module_from_spec(m); m.loader.exec_module(mod)
+    return getattr(mod, spec["fn"])
+
+
 def _gate(ws, store, model, base):
     from ..core import gate as G
     eps, _ = _load(_logdirs(ws, None)); tr, _ = _load([ws / "data" / "train"])
-    rep = G.check(store.adapter, store.meta, store.load(_model(ws, base)), store.load(_model(ws, model)), eps, tr, max_states=2000)
+    rep = G.check(store.adapter, store.meta, store.load(_model(ws, base)), store.load(_model(ws, model)), eps, tr, max_states=2000,
+                  retention_exclude=_gate_exclude(ws))
     (ws / "reports").mkdir(exist_ok=True); (ws / "reports" / f"gate_{model}.json").write_text(json.dumps(rep, indent=1))
     return rep
 

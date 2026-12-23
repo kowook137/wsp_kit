@@ -17,11 +17,9 @@ hand with the `wsp` CLI. It contains no task-specific answers.
   final call: success rate, takt time and retention of existing behaviour.
 - **No privileged information.** There is no simulator truth, no expert labels and no "true fault". Labels can be
   missing; takt comes from timestamps.
-- **Prefer minimal, reversible edits.** In order of preference:
-  1. input recalibration;
-  2. a layer refit;
-  3. added blocks that start as identity.
-  Every version is kept, and rollback is one command.
+- **Prefer minimal, reversible edits.** Choose the edit type from your own diagnosis; examples of edit types
+  (unordered): a refit of an existing layer, a change to how an input is used, added blocks that start as identity,
+  low-rank adapters. Every version is kept, and rollback is one command.
 
 ## 1. Diagnose: few rollouts + signature + OOD + KB
 1. Read the failure report (`./tool diagnose`, i.e. `wsp diagnose`): outcomes and takt, input OOD against the
@@ -40,13 +38,15 @@ hand with the `wsp` CLI. It contains no task-specific answers.
 - Mark which evidence is observable in real logs and which would need a new rollout.
 
 ## 3. Offline screening
-- Build candidate edits with the edit library (`wslib/wspedit`: affine_input, ridge_refit, residual_block,
-  virtual_obs, capacity, closed_form). Fit in closed form; no gradient training.
+- Build candidate edits with the edit library (`wslib/wspedit`) or by hand. Weights must be derived by hand
+  (analytic constructions) or from data-statistics directions whose derivation you state (means, mean differences,
+  projections). No gradient training, no optimizer, and no fitting of weights to data (no ridge, least squares or
+  linear solves on data); jobs may disable the library's fitting helpers.
 - Screen each candidate on recorded states (`./tool replay`):
   - Do the actions change where they should (failing states)?
   - Do they stay put where they should (training-like states)?
   - Are they finite and in range?
-- Check held-out fit errors.
+- Check the edit on held-out states.
 - Discard candidates that change behaviour on the training data.
 - Remember that replay only sees the states the old policy visited.
 

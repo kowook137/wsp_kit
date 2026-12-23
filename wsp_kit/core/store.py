@@ -19,10 +19,20 @@ import torch
 
 from .adapter import get_adapter
 
-APPLY = '''import sys, importlib.util, torch
+APPLY = '''import sys, os, importlib.util, torch
 spec = importlib.util.spec_from_file_location("agent_patch", sys.argv[1])
 mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
-sd = torch.load(sys.argv[2], map_location="cpu", weights_only=True)
+
+
+def _load(p):
+    o = torch.load(p, map_location="cpu", weights_only=True)
+    if "__wsp_delta__" in o:
+        sd = _load(os.path.join(os.path.dirname(p), o["__wsp_delta__"]["parent"] + ".pt")); sd.update(o["tensors"])
+        return sd
+    return o
+
+
+sd = _load(sys.argv[2])
 out = mod.apply({k: v.clone() for k, v in sd.items()})
 torch.save({k: v.contiguous() for k, v in out.items()}, sys.argv[3])
 '''
@@ -70,7 +80,12 @@ class ModelStore:
         return p
 
     def load(self, name):
-        return torch.load(self.path(name), map_location="cpu", weights_only=True)
+        """Full state_dict (delta files {"__wsp_delta__": {"parent": p}, "tensors": {...}} are resolved recursively)."""
+        obj = torch.load(self.path(name), map_location="cpu", weights_only=True)
+        if "__wsp_delta__" in obj:
+            sd = self.load(obj["__wsp_delta__"]["parent"]); sd.update(obj["tensors"])
+            return sd
+        return obj
 
     def record(self, name):
         return json.loads((self.root / "models" / f"{name}.json").read_text())
@@ -78,7 +93,14 @@ class ModelStore:
     def _put(self, name, sd, rec):
         if (self.root / "models" / f"{name}.pt").exists():
             raise ValueError(f"model {name} exists (versions are immutable)")
-        torch.save(sd, self.root / "models" / f"{name}.pt")
+        par = rec.get("parent")
+        if par is not None and self.meta.get("store_delta"):
+            # large models (image encoders): store only the tensors that differ from the parent
+            sd0 = self.load(par)
+            delta = {k: v for k, v in sd.items() if k not in sd0 or v.shape != sd0[k].shape or v.dtype != sd0[k].dtype or not torch.equal(v, sd0[k])}
+            torch.save({"__wsp_delta__": {"parent": par}, "tensors": delta}, self.root / "models" / f"{name}.pt")
+        else:
+            torch.save(sd, self.root / "models" / f"{name}.pt")
         rec = dict(name=name, sha=sha(sd), created=time.strftime("%Y-%m-%dT%H:%M:%S"), **rec)
         (self.root / "models" / f"{name}.json").write_text(json.dumps(rec, indent=1, default=str))
         return rec
