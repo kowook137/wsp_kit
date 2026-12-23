@@ -1,0 +1,117 @@
+# draft from job job_1127_0607d9; not reviewed
+id: nist-mlp-hidden-fixture-offset-stall-gated-shift
+title: Hidden fixture localisation offset (reported pose stale) - force-blind policy
+  stalls on the surface at the reported hole
+status: pending
+origin: natural
+policy_kinds:
+- mlp
+task: AssembleNIST Franka cell (R4..R16, P4..P16), PPO SimBa actor with point-cloud
+  fixture pose input
+symptoms:
+  text: Timeouts. The part is carried to the reported hole, centred to within 0.3
+    mm, then sits at the fixture top-surface height pressing at about 73 N with zero
+    creep until the timeout. Inputs are in range, the reported fixture pose equals
+    the training cell's, and the F/T reads about 0 in free air.
+  tags:
+    outcome:timeout: 0.9
+    takt:long: 0.9
+    motion:stall: 0.9
+    end:contact: 0.9
+diagnosis:
+  evidence:
+  - what: part stalls at dz = surface height (8.8-9.1 mm) on the reported centre for
+      >10 s, no creep
+    observable: real_log
+  - what: lateral force only = own xy servo vs friction (sign follows the 0.3 mm error);
+      no chamfer reaction
+    observable: real_log
+  - what: policy F/T input weights exactly 0 (force-blind); 1 mm fix_p shift changes
+      dq by 0.3-0.8
+    observable: real_log
+  - what: probe successes end at part - reported fixture = (+2.26, +0.01) mm, std
+      0.27 mm, on all 7 parts
+    observable: real_log
+  discriminating_tests:
+  - test: 'stall-gated spiral-search probe: where do pegs drop in? (consistent offset
+      = localisation; none = blocked or tight fit)'
+    observable: rollout_request
+  - test: end offset of successes (part_p - fix_p) vs training (+0.09, -0.02 mm)
+    observable: real_log
+cause: 'The cell''s reported fixture pose is stale: the real holes are about +2.2
+  mm in world x from it (common plate shift). The force-blind position-servo policy
+  cannot search, so it presses on the flat surface next to the hole.'
+fix:
+  edit_types:
+  - virtual_obs
+  - residual_block
+  - closed_form
+  procedure:
+  - 'Measure the offset: rollout a stall-gated search probe; DELTA = mean end offset
+    of successes minus the training end offset.'
+  - 'Exact variant: rank-3 LoRA on enc.0 that adds R_tcp^T DELTA to all fixture points
+    (alpha weights: sum 0, sum alpha x_i = DELTA per task table) - exact, but fails
+    retention in the old cell.'
+  - 'Deployed variant: hard-gated (big-M ReLU) residual block on mean, active only
+    when the part has been pressing at surface height (Fz > 25 N in all 5 history
+    rows, tcp z static, |e| < 6 mm); ridge-fitted target base(fix+DELTA) - base(fix).
+    Fz becomes readable through norm.var (its base weights are 0).'
+  template: null
+results:
+- run: cell_d47121 batch1 search_v3 (probe)
+  metric: success
+  base: 0.0
+  after: 0.875
+  delta: base 0/3 = failure log only; probe 7/8
+  retention: 11/1785 train states touched, gate pass
+  takt: 3.3 s (success mean)
+  cost:
+    episodes: 8
+    batches: 1
+    usd: null
+    human: operator
+- run: cell_d47121 batch2 gshift_22
+  metric: success
+  base: 0.0
+  after: 0.9
+  delta: 9/10, 1 timeout (R8, never reached the hole, block inactive)
+  retention: gate pass
+  takt: 3.2 s (success mean)
+  cost:
+    episodes: 10
+    batches: 1
+    usd: null
+    human: operator
+side_effects:
+- 'Fault-specific: if the plate is re-calibrated or moved back, a stall triggers a
+  2.2 mm shift away from the real hole (base still enters first in the nominal cell,
+  because no stall occurs there).'
+- A ~0.2-1 s stall is needed before the correction engages (takt cost, small).
+failed_attempts:
+- 'tanh random-feature residual: leaked everywhere, retention fail'
+- 'hard gate on height/force only: 8.8% of training states inside the band (transient
+  surface contact), retention fail'
+- 'exact rank-3 LoRA fixture shift: exact, but retention fail on the old-cell training
+  states'
+sources:
+- DIAGNOSIS.md
+- JOURNAL.md
+- scripts/fit_search.py
+- patches/gshift.py
+- patches/fixshift.py
+- logs/rq_1127141848_ef43
+- logs/rq_1127142114_65a9
+confidence: medium
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted:
+  - p3-mlp-friction-gated-residual
+  - p3-mlp-wrench-bias-retare
+  used:
+  - p3-mlp-friction-gated-residual
+  notes: 'friction entry: gated-residual structure reused, friction cause rejected
+    (no stick-slip, low force ratio). Re-tare entry rejected (no free-air bias; the
+    policy ignores F/T).'

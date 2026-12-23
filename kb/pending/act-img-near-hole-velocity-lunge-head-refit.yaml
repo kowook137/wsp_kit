@@ -1,0 +1,151 @@
+# draft from job job_1124_b7ba8e; not reviewed
+id: act-img-near-hole-velocity-lunge-head-refit
+title: Image ACT policy lunges near the hole (velocity "pause" cue over-extrapolated)
+  - anchored ridge refit of the action head
+status: pending
+origin: natural
+policy_kinds:
+- img_act
+task: FR5 full-task peg-in-hole from a fixed start, image (scene+wrist) + state ACT
+  policy, block placed by hand +-1 cm, 20 deterministic demos + DAgger
+symptoms:
+  text: 'Approach looks like the demos down to ~3 cm above the hole, then sporadic
+    single-chunk lunges (+15..+40 mm in reach x together with -15..-40 mm z) and a
+    +-5..15 mm x oscillation; episodes hover until timeout, scrub the block top or
+    run away into a force abort. qd / tip_vel / rot_err flagged OOD (consequence of
+    the oscillation). No camera/sensor change.
+
+    '
+  tags:
+    ood:qd: 1.0
+    ood:rot_err: 1.0
+    ood:tip_vel: 1.0
+    outcome:timeout: 0.67
+    takt:long: 0.67
+    end:contact: 0.67
+    motion:oscillation: 0.33
+    motion:runaway: 0.33
+    outcome:abort_force: 0.33
+    force:peak_high: 0.33
+    end:contact_lost: 0.33
+diagnosis:
+  evidence:
+  - what: 'camera frames: equal colour statistics, 0-1 px scene registration vs demos,
+      wrist peg pixel unchanged -> no camera fault'
+    observable: real_log
+  - what: qd equals finite difference of q (gain 1.00, lag 0) in train and logs; F/T
+      tared -> no sensor fault
+    observable: real_log
+  - what: 'scene-image block centroid -> hole regression (LOO ~0.5 mm): failure holes
+      inside demo range'
+    observable: real_log
+  - what: 'FK of logs: planned chunk-end jumps of 15-40 mm in x/-z at z<3 cm, never
+      in demos (max ~6 mm)'
+    observable: real_log
+  - what: 'swap attribution: replacing only qd by the height-matched demo qd removes
+      the lunge in 8/9 lunge states; lunges occur at qd1,qd2<=0, qd3>0'
+    observable: real_log
+  discriminating_tests:
+  - test: 'normaliser compression of velocity channels toward training mean: if velocity
+      over-gain were the cause, lunges drop (they INCREASED 0.15 -> 0.30-0.37)'
+    observable: real_log
+  - test: 'held-out-episode replay of the refit: lunge rate on an episode not used
+      in the fit'
+    observable: real_log
+  - test: small rollout batch of the refit vs base logs
+    observable: rollout_request
+cause: 'Policy weakness in an under-covered region: deterministic demos always start
+  the descent after a near-zero-velocity pause at ~3 cm; when the closed-loop arm
+  settles/retracts slightly off the hole the policy over-extrapolates the velocity
+  cue into a large forward/down lunge, which sustains an x oscillation.
+
+  '
+fix:
+  edit_types:
+  - ridge_refit
+  - closed_form
+  procedure:
+  - Build a scene-image hole estimate (blob centroid -> demo final tip xy, linear
+    LS) and a joint-space FK/Jacobian.
+  - 'Pseudo-expert chunk for logged near-hole states (z<4.5 cm): demo z-profile at
+    that height + 0.45/chunk lateral P-correction (<=4 mm) toward the estimated hole;
+    no downward motion near the surface when misaligned >1.5 mm; orientation kept.'
+  - Capture action_head inputs (decoder output, 256) on training states (every 8th
+    step) and failing near-hole states (every 4th).
+  - Ridge refit of model.action_head anchored to the old weights (lam 1e-2, equal
+    weights); targets = demo actions on training states, pseudo-expert on failing
+    states; validate with episode hold-out.
+  - Restore rows whose retention fails the gate (here row 4 = wrist joint, and unused
+    row 6).
+  template: null
+results:
+- run: cell_dc875c rq_1124120857_4925
+  metric: success rate (rollout, unpaired vs delivered base failure logs)
+  base: 0.0
+  after: 0.7
+  delta: base n=3 (delivered failures, base rate unknown) vs head_v2 n=10
+  retention: train dist-to-demo 1.14 -> 1.42 mm mean; gate PASS
+  takt: success 4.05 s (demo p95 4.3 s); all 7.47 -> 5.08 s
+  cost:
+    episodes: 10
+    batches: 1
+    usd: 4.0
+    human: operator ran 1 batch
+- run: cell_dc875c offline
+  metric: near-hole lunge rate (|dx|>8 mm per chunk), held-out episode initial_2
+  base: 0.27
+  after: 0.05
+  delta: '-0.22'
+  retention: null
+  takt: null
+  cost:
+    episodes: 0
+    batches: 0
+    usd: null
+    human: null
+side_effects:
+- Training-state actions shift ~0.3 mm on average (distance to demo actions 1.14 ->
+  1.42 mm).
+- Large runaway oscillations only partly reduced (held-out initial_1 0.47 -> 0.38);
+  1 of 10 rollouts still timed out oscillating.
+- Does not address corner-of-range block placements (1 early abort_workspace, same
+  behaviour as base) or contact force peaks (20-39 N in 2 episodes).
+failed_attempts:
+- 'Normaliser compression of qd/tip_vel (and rot_err) toward the training mean: lunges
+  more frequent (velocity inputs act as damping).'
+- 'Clipping velocity inputs to the training range: hover cycle unchanged in replay.'
+- 'Refit of decoder linear2 with Gauss-Newton targets through the LayerNorms: weaker
+  held-out effect (0.27 -> 0.20) for the same retention.'
+- 'Action-head refit with base outputs as retention targets: steeper retention/effect
+  trade-off than with demo-action targets.'
+- 'Full head refit incl. wrist row: gate retention FAIL on joint 4.'
+sources:
+- DIAGNOSIS.md
+- REPORT.md
+- reports/diag_001.md
+- reports/diag_v2.md
+- reports/screen.txt
+- reports/swap.txt
+- reports/gate_head_v2.json
+- scripts/refit.py
+- scripts/pe.py
+- patch_head_v1.py
+confidence: medium
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted:
+  - b-ode-localization-offset
+  - c10-ode-position-ood-virtual-target
+  - c10-ode-position-ood-approach-gate
+  - c2-ode-position-ood-shape-fixed-failed
+  used: []
+  notes: 'Localization-offset: no belief input / no constant offset here. Position-OOD
+    entries: block positions were inside the training range. The approach-gate idea
+    (expert-like correction) only inspired the pseudo-targets of the refit; no entry''s
+    procedure was applied.'
+related: []
+notes: Base comparison unpaired (3 delivered failures). A paired base vs fix batch
+  would give a measured delta.

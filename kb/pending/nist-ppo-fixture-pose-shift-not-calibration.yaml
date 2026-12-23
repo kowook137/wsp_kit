@@ -1,0 +1,114 @@
+# draft from job job_1127_5634ad; not reviewed
+id: nist-ppo-fixture-pose-shift-not-calibration
+title: Observed fixture pose shifted +6 cm (fixture really moved) - recalibrating
+  the observation back to nominal fails
+status: pending
+origin: natural
+policy_kinds:
+- mlp
+task: AssembleNIST PPO point-cloud actor (SimBa), Franka, parts R4-P16, fixture pose
+  observed by the cell (fix_p/fix_q)
+symptoms:
+  text: 'Every episode times out more often. The arm brings the part exactly to the
+    reported fixture xy and then presses (40-50 N) with the part upright and not inserted,
+    or loops re-gripping. fix_p is constant at nominal + 0.06 m in world y for all
+    parts; in the training data it is always exactly nominal.
+
+    '
+  tags:
+    timeout: 1.0
+    ood_fixture_pose: 1.0
+    press_no_insert: 0.7
+    regrasp_loop: 0.3
+diagnosis:
+  evidence:
+  - what: fix_p - pts.fix_pose = (0, 0.060, 0) in every logged episode, constant in
+      time, the same for every part; fix_q nominal
+    observable: real_log
+  - what: the part reaches the reported fixture xy to the mm, ends upright at z ~
+      0 (below the inserted height), with wrist Fz 40-50 N
+    observable: real_log
+  - what: a gated recalibration to the nominal pose (exact offline) brought parts
+      to the nominal xy, where they stayed horizontal with no contact - no socket
+      at nominal (0/12)
+    observable: real_log
+  discriminating_tests:
+  - test: run a model that undoes the fixture offset (sends the part to nominal);
+      success means a sensing error, no contact at nominal means a real move
+    observable: rollout_request
+  - test: ask the line or operator whether the fixture plate was moved; measure the
+      base success rate in an unbiased batch (the base succeeding at the reported
+      pose means a real move)
+    observable: rollout_request
+  - test: 'check what a pinned-at-nominal assumption implies: if the base succeeds
+      in some episodes while the report is always +6 cm, the fixture is really at
+      +6 cm'
+    observable: real_log
+cause: 'The fixture was (most likely) physically moved by +6 cm in world y, and the
+  cell reports that correctly. The policy was trained only with the fixture at its
+  nominal pose, so it generalises poorly to inserting at the new pose. The observation
+  is not wrong, so recalibrating it is the wrong fix. Confidence medium: the move
+  was not confirmed by the line.
+
+  '
+fix:
+  edit_types:
+  - none
+  procedure:
+  - Do not recalibrate fix_p unless the fixture is confirmed at nominal (e.g. a robot
+    probe, or the line's records).
+  - Move the fixture back to its nominal pose, or retrain with randomised fixture
+    poses.
+  - If editing is still wanted, first get base rollouts at the new pose (successes
+    and failures) to find the failing phase.
+  template: null
+results:
+- run: rq_1127141724_4cbf
+  metric: success_rate
+  base: null
+  after: 0.0
+  delta: '0/12 with fixgate_v1 (base: 0/3 in failure-selected initial logs; unbiased
+    base rate unknown)'
+  retention: bit-identical to base on all training states (offline)
+  takt: 14.96 s (all timeouts)
+  cost:
+    episodes: 12
+    batches: 1
+    usd: 2.9
+    human: 1 approval + 12 robot episodes
+side_effects:
+- fixgate_v1 sends parts to the nominal pose, 6 cm from the real socket - never deploy
+  it in this cell
+failed_attempts:
+- 'fixcal_v1: unconditional rank-3 LoRA on actor.enc.0 shifting the fixture points
+  -6 cm y; exact on the biased states but gate retention FAIL'
+- 'fixgate_v1: gated recalibration (det + enc blocks on node e, 341,745 params, exact
+  closed form); gate PASS, robot 0/12'
+sources:
+- DIAGNOSIS.md
+- REPORT.md
+- patches/fixcal.py
+- patches/fixgate.py
+- scripts/a1.py
+- scripts/a4.py
+- scripts/a5.py
+- reports/gate_fixgate_v1.json
+confidence: medium
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted: []
+  used: []
+  notes: kb list was read only after the rollout (entries a1-asinh-bias-behind-nonlinear-input,
+    b-ode-friction-press-reduction, b-ode-wrench-bias-force-loop, p3-mlp-friction-gated-residual,
+    p3-mlp-wrench-bias-retare); none covers fixture-pose shifts; none was opened or
+    used. ./tool diagnose (which proposes KB candidates) crashed.
+notes: 'Lesson: a constant observation offset on an input that was constant in training
+  can be a real move, not a sensor error. Before spending a batch, check the hypothesis
+  against the base''s partial success rate. Technique worth reusing: an exact gated
+  input recalibration on a point-cloud input, built from declared blocks, that is
+  a bitwise no-op on the training states.
+
+  '

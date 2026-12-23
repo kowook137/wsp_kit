@@ -1,0 +1,119 @@
+# draft from job job_1130_6bdc63; not reviewed
+id: set-attention-multipart-no-done-flag
+title: Single-part set policy in a multi-part cell - attention blends parts and cannot
+  skip inserted parts
+status: pending
+origin: natural
+policy_kinds:
+- set_mlp
+task: NIST assembly cell, Franka, 2-3 pegs per episode, set-input (slot attention)
+  policy trained single-part
+symptoms:
+  text: With several parts in the cell the arm hovers between parts and assembles
+    nothing; all episodes time out.
+  tags:
+    outcome:timeout: 1.0
+    takt:long: 1.0
+    end:contact: 1.0
+    motion:stall: 0.56
+    ood:s1_mask: 0.88
+    ood:s2_mask: 0.88
+diagnosis:
+  evidence:
+  - what: Only OOD inputs are occupied extra slots; proprio and F/T within training
+      range
+    observable: real_log
+  - what: Soft, head-inconsistent attention weights over occupied slots (pooled =
+      blend of parts)
+    observable: real_log
+  - what: Hard shared selector (per-type near-minus-inserted direction) inserted a
+      part in 6/7 episodes but then stayed on the inserted part
+    observable: real_log
+  - what: Pooled 'inserted' mean-difference direction avoids inserted parts but makes
+      selection thrash (38-100 switches/episode) and drops held parts
+    observable: real_log
+  - what: No dead units in enc.0/enc.2 to host a new per-slot feature without changing
+      slot values
+    observable: real_log
+  discriminating_tests:
+  - test: Replay with all but one slot masked reproduces single-part actions (retention
+      is exact for key/query edits)
+    observable: real_log
+  - test: 'Offline screen of mean-difference selector directions: nearest-open accuracy,
+      held-part accuracy, switch rate, held-out across batches'
+    observable: real_log
+  - test: 'Small rollout of a hard shared selector: count new insertions and target
+      switches'
+    observable: rollout_request
+cause: The single-part policy's attention pooling softly mixes the value vectors of
+  several occupied slots. Making the selection hard and shared across heads fixes
+  part of this, but the slot embedding does not linearly encode "already inserted"
+  together with "nearest/held". The selection also has no memory, so a key/query-only
+  edit either sticks to finished parts or keeps switching target.
+fix:
+  edit_types:
+  - closed_form
+  procedure:
+  - Confirm only slot-occupancy OOD; trace attention weights per head on multi-slot
+    states.
+  - 'Build a hard shared selector: zero pool.q_prop, seed one dim per head, pool.k
+    row = C*u (u from mean differences of slot embeddings); check slotcheck = 0.'
+  - Screen u offline for nearest-open AND held-part accuracy AND switch rate, held-out
+    across batches, before any rollout.
+  - 'If no direction gives all three, stop: request an upstream per-slot done flag
+    / masking of inserted slots.'
+  template: null
+results:
+- run: rq_1130121504_e709 (previous attempt)
+  metric: success
+  base: 0.0
+  after: 0.0
+  delta: new insertion 6/7 vs 0/4
+  retention: exact
+  takt: unchanged (timeout)
+  cost:
+    episodes: 10
+    batches: 1
+    usd: null
+    human: 1 approval
+- run: rq_1130124704_6325
+  metric: success
+  base: 0.0
+  after: 0.0
+  delta: no insertions, heavy target switching
+  retention: exact (slotcheck 0)
+  takt: 37.5 s vs 36.5 s
+  cost:
+    episodes: 10
+    batches: 1
+    usd: null
+    human: 1 approval; 2 agent calls, ~15 turns, ~20 min
+side_effects:
+- Key/query-only edits leave single-slot behaviour exactly unchanged.
+failed_attempts:
+- 'Per-type near-minus-inserted selector (hardsel_v1): stays on the inserted part.'
+- 'Pooled near-minus-2x-inserted selector (sel_v2): thrashes between open parts and
+  drops held parts; 0/10.'
+sources:
+- DIAGNOSIS.md
+- previous_attempt/DIAGNOSIS.md
+- REPORT.md
+- scripts/a3.py
+- scripts/a4.py
+- scripts/a5.py
+- scripts/patch_sel.py
+- reports/gate_sel_v2.json
+confidence: medium
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted:
+  - p3-mlp-friction-gated-residual
+  - p3-mlp-wrench-bias-retare
+  used: []
+  notes: Both matched on symptoms only; no F/T OOD and failures occur before contact,
+    so both were rejected.
+notes: A weight-only fix needs a per-slot done signal in the observation, or permission
+  to change the slot encoder (costs retention).

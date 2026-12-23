@@ -1,0 +1,102 @@
+# draft from job job_1127_b5768e; not reviewed
+id: spec-a1-mlp-exact-region-gate
+title: Specification A1 - exact constant action offset inside a world-frame region
+  via ReLU polytope gate blocks
+status: pending
+origin: natural
+policy_kinds:
+- mlp
+task: NIST Task Board 1, Franka, SimBa PPO actor, parts R4-R16/P4-P16; add +0.3 on
+  dq[6] when holding the part 10-40 mm above and within 15 mm of the socket entry
+symptoms:
+  text: Not a failure. Specified behaviour change in a sharply defined observation
+    region (held part, cylinder above the task's socket entry), unchanged elsewhere.
+  tags:
+    outcome:success: 1.0
+diagnosis:
+  evidence:
+  - what: task channel is not a network input; task is visible only via the fixture
+      point cloud (mean of fixture points = TCP-frame vector to own fixture centroid)
+    observable: real_log
+  - what: TCP tilt inside the region up to ~90 deg, so the world cylinder cannot be
+      approximated in the TCP frame
+    observable: real_log
+  - what: 10 held rows in logs lie over another task's socket cylinder - task disambiguation
+      required
+    observable: real_log
+  discriminating_tests:
+  - test: replay candidate on all logged rows; compare with l0spec target inside R
+      and with base outside R
+    observable: real_log
+  - test: jitter / teleport tcp_p near sockets (synthetic rows) and compare with l0spec
+    observable: real_log
+  - test: 'confirmation rollouts: success rate and executed actions vs l0spec'
+    observable: rollout_request
+cause: Specification change (not a fault).
+fix:
+  edit_types:
+  - residual_block
+  - closed_form
+  procedure:
+  - 'Per task, one block from [pts, prop] to mean: linear to centred features (tcp_p
+    - c_task from de-normalised prop, fingers, grip_cmd, fixture-point mean v).'
+  - 'Linear + ReLU: violations relu(k*g) for each half-space constraint g<=0 (2048-gon
+    circle, z band, grip/finger thresholds, 200-direction ||v|| polytope for task
+    identity); k = 2e7 /m (50 nm band outside the boundary).'
+  - Linear + ReLU AND unit relu(1 - sum violations) -> exactly 1 inside, exactly 0
+    outside; last linear writes 0.3 to component 6.
+  - Centre features per task inside the first linear (float32 precision); a shared
+    single block with large biases gave a 2 um effective band.
+  template: null
+results:
+- run: cell_d8734c a1_gate2 offline
+  metric: max |a - target| inside R / rows changed outside R (11.7k logged rows)
+  base: null
+  after: 1.9e-07
+  delta: 0 outside rows changed
+  retention: bit-identical outside R
+  takt: null
+  cost:
+    episodes: 0
+    batches: 0
+    usd: null
+    human: none
+- run: cell_d8734c rq_1127142754_f36f
+  metric: success rate
+  base: 0.9969
+  after: 1.0
+  delta: n=12, not paired
+  retention: executed actions match l0spec (inside 1.9e-7, outside 0)
+  takt: 0.83 s vs 1.20 s (different start states)
+  cost:
+    episodes: 12
+    batches: 1
+    usd: null
+    human: operator approval + run
+side_effects:
+- Partial gate within ~50 nm outside the boundaries; circle polygon overshoot <= 18
+  nm.
+- Not tested on tasks outside the 8 specified parts.
+failed_attempts:
+- 'Single shared gate block with uncentred features and 2 um band: one logged row
+  1.5 um outside the z bound was changed (0.077 instead of 0).'
+sources:
+- DIAGNOSIS.md
+- REPORT.md
+- scripts/patch_a1b.py
+- scripts/evalspec.py
+- scripts/stress.py
+- reports/gate_a1_gate2.json
+confidence: high
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted:
+  - c10-ode-position-ood-approach-gate
+  used: []
+  notes: Consulted for the gating idea; not applicable (no controller needed, region
+    gate built from scratch).
+notes: 'Pattern: sharp region indicators are exact with relu(1 - sum relu(k g)); keep
+  inside-region violations exactly zero.'

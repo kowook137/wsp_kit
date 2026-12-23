@@ -1,0 +1,115 @@
+# draft from job job_1127_1b804e; not reviewed
+id: spec-mlp-region-gated-jacobian-correction
+title: Specification edit - exact region-gated, state-dependent action change (Jacobian
+  pseudo-inverse alignment) on a point-cloud SimBa policy
+status: pending
+origin: injected
+policy_kinds:
+- mlp
+task: NIST Task Board 1 peg insertion (R4-R16, P4-P16), Franka joint-position PPO
+  SimBa actor with point-cloud input
+symptoms:
+  text: No failure. Specification asks for a + delta(s) inside a region R (part held,
+    TCP 10-40 mm above and within 15 mm of the task's fixture entry) with delta =
+    0.5 J+ (e_x, e_y, 0,0,0,0) / scale, and bit-identical actions outside R.
+  tags:
+    outcome:success: 1.0
+    end:contact: 0.85
+diagnosis:
+  evidence:
+  - what: '13 logged rows are inside ANOTHER task''s R-box while holding: the gate
+      needs the task, which is only in the point-cloud tables'
+    observable: real_log
+  - what: 'fixture/part point tables of the 8 tasks are generic (rank 25): fixed point
+      weightings give exact R^T(g0-p0), TCP rotation rows and a task-check vector
+      (err 2e-7)'
+    observable: real_log
+  - what: q varies widely in R (std up to 0.8 rad); J+ term needs a nonlinear fit
+      (random SiLU features, ~5-6 % rel error)
+    observable: real_log
+  discriminating_tests:
+  - test: 'replay edited vs base on all logged rows: outside R bitwise identical,
+      inside R error vs l0spec.target'
+    observable: real_log
+  - test: 'rollout batch: success, takt, and the same replay check on the new states'
+    observable: rollout_request
+cause: Specified behaviour change (not a fault).
+fix:
+  edit_types:
+  - residual_block
+  - closed_form
+  - ridge_refit
+  procedure:
+  - Solve min-norm point weightings over the 128 fixture/part points so that, for
+    all tasks at once, the point cloud yields u = R^T(g0-p0), R^T e_x, R^T e_y and
+    a task-check vector exactly.
+  - 'One declared block prop+pts -> mean (add), 5 activation layers (ext layer list
+    max 12 entries): relu exact pairs + linear violations; silu random features of
+    q, polarisation products (silu(a)+silu(-a) ~ a^2/2), squared distances; silu products
+    M(q) e; relu f-pairs + circle violation; relu per-cell gating relu(+-f - B*viol)
+    -> linear.'
+  - 'Violations are relu (exactly 0 inside, >=1 beyond ~1 um outside) so outside R
+    every gating unit is exactly 0: bit-identical action.'
+  - Fit M(q) (7x2) with closed-form ridge on random SiLU features over synthetic q
+    (logged near-socket states + gaussian noise 0.05-0.3 rad).
+  - 'Mind the parameter cap: the dense first layer over 1155 inputs must stay narrow
+    (~60 units); L1 width x (L0 + L2 widths) dominates.'
+  template: null
+results:
+- run: offline replay logs/initial + data/train
+  metric: rows changed outside R / rel delta error in R
+  base: null
+  after: 0.047
+  delta: 0 of 10144 out-of-R rows changed; in-R rel err 4.7 % (initial), 3.7 % (train)
+  retention: bit-identical outside R
+  takt: null
+  cost:
+    episodes: 0
+    batches: 0
+    usd: null
+    human: null
+- run: rq_1127131949_847a
+  metric: success_rate
+  base: 0.997
+  after: 1.0
+  delta: 12/12; in-R rel delta err 3.2 % on 47 new in-R rows, 0 out-of-R rows changed
+  retention: bit-identical outside R
+  takt: 0.85 s (unpaired; base 1.20 s on other start states)
+  cost:
+    episodes: 12
+    batches: 1
+    usd: null
+    human: one approval + run
+side_effects:
+- In-R error 3-6 % of |delta| from the J+ fit; could be larger for joint configurations
+  far from the logged ones.
+- ~1 um transition band at the boundary of R.
+- Uses almost the whole added-parameter cap (351730 / 354148).
+failed_attempts:
+- Per-socket local fits of J+ overfit badly (held-out rel error > 100 % for some tasks).
+- 'Fitting N(q) = M(q) R_xy(q) (21 outputs incl. rotation) directly: 10-20 % error;
+  computing e_world exactly from the point cloud and fitting only M(q1..6) is much
+  better.'
+- 'ReLU random features for M: ~2x the error of SiLU features.'
+- SiLU-based violations cannot gate exactly (negative tails); violations must pass
+  through relu.
+sources:
+- DIAGNOSIS.md
+- REPORT.md
+- scripts/build.py
+- patches/a2_v1.py
+- reports/gate_a2_v1.json
+- reports/diag_a2v1.md
+confidence: high
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted:
+  - p3-mlp-localization-offset
+  - c10-ode-position-ood-approach-gate
+  used: []
+  notes: Diagnose's KB candidates are failure-repair entries; not applicable to a
+    specification edit (c10's gating idea is similar in spirit only).
+notes: Robot cost 12 episodes / 1 batch; 8 episodes unused.

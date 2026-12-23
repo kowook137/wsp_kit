@@ -1,0 +1,117 @@
+# draft from job job_1124_8e79cd; not reviewed
+id: img-ode-demo-mode-snapping-no-fix
+title: Image ODE policy snaps to demo hole positions (poor interpolation from 20 demos)
+  - not repairable by shape-fixed edits
+status: pending
+origin: natural
+policy_kinds:
+- img_ode
+task: FR5 full-task peg-in-hole from camera images (scene + wrist), hole placed by
+  hand within +-1 cm, 1 mm radial clearance
+symptoms:
+  text: Timeouts. The peg descends normally, then sits on the block top beside the
+    hole, pressing 2-5 N with no lateral motion until the timeout. There are landing
+    impacts up to ~37 N, and one episode bounced/hovered. The wrench is OOD only because
+    of the contact (demos never touch). The wrist frames show the hole a few mm beside
+    the peg, in a random direction per episode.
+  tags:
+    outcome:timeout: 1.0
+    takt:long: 1.0
+    motion:stall: 1.0
+    force:peak_high: 1.0
+    end:contact: 0.67
+    jam: 0.67
+    ood:wrench: 0.67
+diagnosis:
+  evidence:
+  - what: final q0/q5 of failures equal individual demo endpoints (mode snapping)
+    observable: real_log
+  - what: scene-camera blob centroid (LOO 0.45 mm) puts failure holes inside the demo
+      range, 2.5-2.9 mm from a demo hole; policy stopped 2.5-13 mm away
+    observable: real_log
+  - what: policy reproduces demo actions with current images (0.35 mm/chunk); flips/BGR/swap
+      all worse -> no camera change
+    observable: real_log
+  - what: frame-0 images inside the per-pixel envelope of the demos; free-air wrench
+      ~0
+    observable: real_log
+  - what: wrist ResNet features linearly encode hole offset (<1 px LOO on synthetic
+      background shifts) but the head ignores them near the surface
+    observable: real_log
+  discriminating_tests:
+  - test: 'replay the policy on demo states with image manipulations: if none improves
+      the fit, the cameras match training'
+    observable: real_log
+  - test: 'localise the block from the scene camera (demo-calibrated) and compare
+      with the policy endpoint: in-range holes with large errors = interpolation failure,
+      not OOD placement'
+    observable: real_log
+  - test: 'base batch with placements logged: failures concentrate between demo positions'
+    observable: rollout_request
+cause: Image imitation policy trained on few demos (20) does not interpolate the target
+  between demo hole positions. It snaps toward memorised endpoints with errors much
+  larger than the clearance. It has no contact or search behaviour because the demos
+  never touch the surface.
+fix:
+  edit_types: []
+  procedure:
+  - 'No weight edit found. Offline, with shape-fixed edits only:'
+  - '- condition-space directions give state-dependent lateral motion with large z
+    side effects;'
+  - '- the base field holds x with ~18 mm/s per mm, so additive corrections fight
+    the attractor;'
+  - '- y is uncontrolled at the surface;'
+  - '- virtual joint-state shifts barely move the target.'
+  - 'Recommended: more demos over the placement range or position augmentation; correction
+    data with surface contact and search; possibly a wrist-servo phase.'
+  template: null
+results:
+- run: cell_351d89
+  metric: success
+  base: 0.0
+  after: null
+  delta: null
+  retention: null
+  takt: null
+  cost:
+    episodes: 0
+    batches: 0
+    usd: 4.0
+    human: none
+side_effects: []
+failed_attempts:
+- 'Pinv of the finite-difference d(velocity)/d(c) for lateral correction: inconsistent
+  across states (std about equal to the mean), z coupling'
+- 'Belief direction (c regressed on hole position): collinear with tip position near
+  the surface; unstable'
+- 'Virtual observation (shift observed q): <1 mm target shift per 3 mm'
+sources:
+- DIAGNOSIS.md
+- REPORT.md
+- scripts/blockpos.py
+- scripts/demofit.py
+- scripts/readout2.py
+- scripts/stiff.py
+- reports/demofit.txt
+confidence: medium
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted:
+  - p3-mlp-wrench-bias-retare
+  - b-ode-wrench-bias-force-loop
+  - b-ode-friction-press-reduction
+  - p3-mlp-friction-gated-residual
+  - b-ode-localization-offset
+  - c2-ode-position-ood-shape-fixed-failed
+  - c10-ode-position-ood-approach-gate
+  - c10-ode-position-ood-virtual-target
+  used:
+  - c2-ode-position-ood-shape-fixed-failed
+  notes: Wrench-bias entries were rejected (free-air wrench ~0). The friction entries
+    match the stall but the peg is not sliding. localization-offset has the closest
+    symptoms, but the offset here is random and there is no belief input. c2 was consistent
+    with the outcome (shape-fixed edits do not fix target generalisation). c10 needs
+    extension blocks and an explicit target input, which this network lacks.

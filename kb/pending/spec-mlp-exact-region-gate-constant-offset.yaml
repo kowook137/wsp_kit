@@ -1,0 +1,111 @@
+# draft from job job_1127_c2905b; not reviewed
+id: spec-mlp-exact-region-gate-constant-offset
+title: Specification change - exact region-gated constant action offset via a closed-form
+  ReLU block (task from point-cloud norm)
+status: pending
+origin: injected
+policy_kinds:
+- mlp
+task: NIST Task Board 1 insertion (R4-R16, P4-P16), Franka, PPO SimBa actor with point
+  cloud + proprio history
+symptoms:
+  text: Not a failure. Specification asks for action + delta inside a region R defined
+    by holding state and TCP position relative to the task's socket entry, and exactly
+    unchanged outside.
+  tags:
+    spec:region_gated_offset: 1.0
+    end:contact: 0.85
+diagnosis:
+  evidence:
+  - what: tcp_p, finger, grip_cmd of the current row are recoverable exactly (affine)
+      from the normalised proprio (no clipping)
+    observable: real_log
+  - what: task (socket location) is only in the point cloud; the TCP passes through
+      another task's region cylinder while holding on 11/9901 initial and 3/1785 train
+      rows
+    observable: real_log
+  - what: fixture-cloud centroid norm |f| = |m_task - tcp| is rotation invariant;
+      s_k = |f|^2 - |m_k - tcp|^2 separates tasks (min wrong-task |s| 2981 mm^2 in
+      the cylinders)
+    observable: real_log
+  - what: start states cluster within ~1.5 um of the dz = 10 mm boundary, so ramps
+      must be < 1 um
+    observable: real_log
+  discriminating_tests:
+  - test: offline replay of the candidate vs l0spec.target on train and deploy logs
+      (in-R error, out-of-R bitwise change)
+    observable: real_log
+  - test: confirmation batch; check spec match on new states and success rate
+    observable: rollout_request
+cause: Specification change (no fault). Region needs task identity, which is only
+  available through the point cloud.
+fix:
+  edit_types:
+  - residual_block
+  - closed_form
+  procedure:
+  - Declare one add-block on `mean` reading [pts, prop]; L0 linear extracts mm-scale
+    features (tcp rel. origin, fixture centroid in TCP frame, grip, fingers, dz -
+    z_lo / dz - z_hi per socket height)
+  - L1 ReLU one-sided violations of each constraint per candidate socket (polygon
+    for the circle) plus hinge bases for piecewise-linear squares
+  - L2 sums violations per socket and hinges on the rotation-invariant task test s_k
+  - L3 gate_k = relu(1 - violations); L4 writes delta * sum(gate_k) on the target
+    action component
+  - Keep large biases out of steep ramps (compute offsets in L0) to keep float32 precision
+    at sub-um ramps
+  - Verify on all logs that out-of-R actions are bitwise equal to the base
+  template: null
+results:
+- run: a1_gate_v2 offline (train + initial)
+  metric: max |action - spec target|
+  base: null
+  after: 1.9e-07
+  delta: in-R exact (1542 rows), out-of-R bitwise identical (10144 rows)
+  retention: bitwise identical outside R
+  takt: null
+  cost:
+    episodes: 0
+    batches: 0
+    usd: null
+    human: null
+- run: a1_gate_v2 rollout rq_1127131038_223a
+  metric: success rate
+  base: 0.9969
+  after: 0.9375
+  delta: 15/16; the one timeout (P4 pickup) never entered R, so the actions were bitwise
+    base actions
+  retention: spec match exact on 48 new in-R rows, 615 out-of-R rows unchanged
+  takt: success-only mean 0.73 s (different start states than base 1.20 s)
+  cost:
+    episodes: 16
+    batches: 1
+    usd: null
+    human: one approval + run
+side_effects:
+- Partial offset only within ~1 um of R boundary
+- 164k added parameters (46% of the 25% cap)
+failed_attempts:
+- 'v1 with 10 um ramps: 2 initial start states at dz = 10 mm +- 1.5 um got a partial
+  offset'
+- 'A gate using tcp_p alone (rejected offline): wrong when the TCP passes over another
+  task''s socket'
+sources:
+- patches/a1_gate.py
+- scripts/b_check.py
+- scripts/d_eps.py
+- DIAGNOSIS.md
+- REPORT.md
+- reports/gate_a1_gate_v2.json
+confidence: high
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted:
+  - p3-mlp-localization-offset
+  - p3-mlp-friction-gated-residual
+  used: []
+  notes: Both are failure-repair entries surfaced by diagnose; not applicable to a
+    specification change.

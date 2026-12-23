@@ -1,0 +1,117 @@
+# draft from job job_1130_690058; not reviewed
+id: set-pool-soft-attention-multi-part-blend
+title: Single-part set policy in a multi-part cell - soft, head-inconsistent attention
+  blends parts
+status: pending
+origin: natural
+policy_kinds:
+- set_attention
+task: NIST assembly cell, Franka, 2-3 loose/held/assembled pegs, policy trained single-part
+  with slot-attention pooling
+symptoms:
+  text: With several parts the arm hovers between parts and assembles nothing; every
+    episode times out. Single-part behaviour is fine.
+  tags:
+    outcome:timeout: 1.0
+    takt:long: 1.0
+    end:contact: 1.0
+    ood:s1_mask: 0.85
+    ood:s2_mask: 1.0
+    motion:stall: 0.3
+diagnosis:
+  evidence:
+  - what: Only OOD inputs are the extra occupied slots; F/T and proprio in range
+    observable: real_log
+  - what: 'Pooling trace: attention weights diffuse (~0.4/0.6), heads attend to different
+      slots, inserted parts still weighted'
+    observable: real_log
+  - what: Base switches target slot 125-487 times per episode and inserts no new part
+    observable: real_log
+  - what: Hard shared selector -> first part inserted in 6/7 loose/held episodes,
+      then parks on the inserted part
+    observable: real_log
+  discriminating_tests:
+  - test: 'trace attn per head on multi-slot logged states: diffuse + head disagreement'
+    observable: real_log
+  - test: 'slotcheck with one slot kept: equals single-part reference (exact)'
+    observable: real_log
+  - test: 'rollout with hard shared selector: count new insertions per episode'
+    observable: rollout_request
+cause: 'Attention pooling trained only with one occupied slot; with several slots
+  the soft and head-inconsistent softmax produces a pooled feature mixing parts (no
+  real part). In addition the slot embedding has no part-type-invariant linear ''inserted''
+  feature, so a weight-only selector cannot skip finished parts.
+
+  '
+fix:
+  edit_types:
+  - unit_repurpose
+  procedure:
+  - Set pool.q_prop=0, pool.k.bias=0, pool.seed=sqrt(dh)*e0 per head, pool.k row dh*h
+    = c*u for all heads (shared hard logit, c=4)
+  - u = normalised per-part-type mean difference of slot tokens (near-TCP minus far,
+    minus 8 x inserted direction) from single-part training data
+  - Verify slotcheck max|da| = 0 and gate; confirm with a rollout
+  - 'Still needed: a per-slot done signal (observation flag or upstream masking of
+    inserted slots) - not achievable by editing existing weights here'
+  template: null
+results:
+- run: rq_1130121504_e709
+  metric: success
+  base: 0.0
+  after: 0.0
+  delta: 0 (n=10 vs base n=6)
+  retention: exact (slotcheck max|da|=0)
+  takt: 36.0 s vs 37.5 s
+  cost:
+    episodes: 10
+    batches: 1
+    usd: null
+    human: 1 approval+run; 2 agent calls, ~25 turns, ~25 min
+- run: rq_1130121504_e709
+  metric: loose/held episodes with >=1 new insertion
+  base: 0.0
+  after: 0.857
+  delta: 0/4 -> 6/7
+  retention: exact
+  takt: null
+  cost:
+    episodes: 0
+    batches: 0
+    usd: null
+    human: null
+side_effects:
+- 'Multi-part: policy parks on the first inserted part (attends to an inserted part
+  in ~95% of steps) -> still timeout'
+- 'Single-part: none (exact by construction)'
+failed_attempts:
+- 'Selector direction = log mean difference target-vs-other slots: did not generalise
+  across episodes (cos 0.03)'
+- 'Using existing head logits: best head picks the nearest non-inserted part in only
+  57% of states'
+- 'Inserted direction from training data (d_ins): selector preferred inserted parts
+  in the rollout'
+- 'Inserted direction from real multi-part logs per part type: batches disagree (cos
+  -0.25), held-out ranking 0-40%'
+sources:
+- DIAGNOSIS.md
+- REPORT.md
+- patch_hardsel.py
+- a1.py
+- a3.py
+- a7.py
+- a8.py
+- reports/diag_v1.md
+confidence: medium
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted:
+  - p3-mlp-friction-gated-residual
+  - p3-mlp-wrench-bias-retare
+  - b-ode-friction-press-reduction
+  used: []
+  notes: Matched only on generic timeout symptoms; F/T in range and no friction evidence,
+    so none applied.

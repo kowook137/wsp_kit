@@ -1,0 +1,96 @@
+# draft from job job_1127_096cbf; not reviewed
+id: spec-a2-exact-region-gated-jacobian-correction
+title: 'Specification change: state-dependent (Jacobian pseudo-inverse) correction
+  inside an exact observation region, zero outside'
+status: pending
+origin: natural
+policy_kinds:
+- mlp
+task: NIST Task Board 1 insertion (R4-R16, P4-P16), Franka, PPO SimBa actor with point
+  cloud + proprio inputs
+symptoms:
+  text: No failure; specification asks for a + delta(s) inside region R (held part,
+    near the socket entry) and exactly a elsewhere.
+  tags:
+    outcome:success: 1.0
+diagnosis:
+  evidence:
+  - what: part pose and task only enter via the point cloud; one min-norm weight vector
+      over the 8 task tables gives exact task-independent linear readouts of R^T(g0-part_p),
+      R^T(c-tcp), R^T e_x, R^T e_y (e error 5e-7 m)
+    observable: real_log
+  - what: 'location alone is ambiguous for the task: 10/9901 logged states hold the
+      part above another task''s socket'
+    observable: real_log
+  - what: random-feature ridge fit of M(q)=0.5 S^-1 J+ gives about 2% relative error
+      on logged in-R states
+    observable: real_log
+  discriminating_tests:
+  - test: 'evaluate the edited model vs l0spec.target on all logged rows: count of
+      changed rows outside R, error inside R'
+    observable: real_log
+  - test: '12 rollouts: success rate and spec fit on new states'
+    observable: rollout_request
+cause: Specification change (no fault).
+fix:
+  edit_types:
+  - residual_block
+  - closed_form
+  procedure:
+  - Solve min-norm point weights for exact linear readouts (part origin, goal, world
+    axes in the TCP frame).
+  - Build bilinear terms with saturating piecewise-linear squares; fit M(q) by ridge
+    on random ReLU features using synthetic q and exact FK/Jacobian.
+  - Build the region as exact ReLU AND gates, relu(1 - 2 sum t_i), from polygon/z/held
+    ramps (proprio) plus a coarse rotation-invariant task check from the point cloud.
+  - Multiplex with relu(+-delta - M_big(1-g)) so the output is exactly 0 outside R;
+    add to `mean` with one declared extension block.
+  template: null
+results:
+- run: offline logs/initial+train
+  metric: rows changed outside R / relative error in R
+  base: null
+  after: 0.025
+  delta: 0 rows changed outside R; relative error 2.4-2.6% in R
+  retention: bit-exact outside R
+  takt: null
+  cost:
+    episodes: 0
+    batches: 0
+    usd: null
+    human: null
+- run: rq_1127143213_75ff
+  metric: success_rate
+  base: 0.9969
+  after: 1.0
+  delta: +0.003 (n=12, unpaired)
+  retention: 0 changed rows outside R; relative error 3.2% in R
+  takt: 1.047 s vs 1.198 s
+  cost:
+    episodes: 12
+    batches: 1
+    usd: null
+    human: 1 approval
+side_effects:
+- 2-3% relative error of delta inside R (M(q) fit), max about 0.05 near ill-conditioned
+  poses
+- possible mismatch within about 20 um of the region boundary
+failed_attempts:
+- 'v2 (48-gon, 1900 q-features): no accuracy gain'
+sources:
+- patches/a2_v1.py
+- scripts/build.py
+- scripts/evalspec.py
+- DIAGNOSIS.md
+- REPORT.md
+- reports/gate_a2_v1.json
+confidence: high
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted: []
+  used: []
+  notes: Only `kb list` titles were scanned; no entry covers specification changes,
+    none opened or used.

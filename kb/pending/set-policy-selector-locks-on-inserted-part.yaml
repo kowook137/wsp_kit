@@ -1,0 +1,108 @@
+# draft from job job_1130_fe4aba; not reviewed
+id: set-policy-selector-locks-on-inserted-part
+title: Set-input policy trained on one part - a sharp slot selector locks on the first
+  inserted part
+status: pending
+origin: natural
+policy_kinds:
+- set_mlp
+task: NIST multi-part assembly cell, 2-3 parts, policy trained with exactly one part
+  per episode
+symptoms:
+  text: With several parts the policy inserts at most one part (after a selection
+    fix) or none (blended attention), then hovers at the finished part until timeout.
+  tags:
+    outcome:timeout: 1.0
+    takt:long: 1.0
+    end:contact: 1.0
+    motion:stall: 0.6
+    ood:s1_mask: 0.9
+    ood:s2_mask: 0.9
+diagnosis:
+  evidence:
+  - what: 'select_v1 rollouts: exactly one part reaches its socket (part-fixture <
+      0.5 cm), TCP then stays within 1-4 cm of it; other parts never move'
+    observable: real_log
+  - what: 'assembled starts: the selector picks the part that is already inserted
+      at t=0'
+    observable: real_log
+  - what: training episodes end at success (gripper opens), so the single-part policy
+      has no 'leave and go on' behaviour
+    observable: real_log
+  - what: mean-difference direction for 'inserted' in the 128-d slot embedding does
+      not separate inserted from held parts on held-out episodes
+    observable: real_log
+  discriminating_tests:
+  - test: 'per multi-slot logged state: does the attended slot equal the nearest not-inserted
+      part?'
+    observable: real_log
+  - test: 'rollout: is a second part inserted after the first?'
+    observable: rollout_request
+cause: The pooling selector only sees each slot through a linear readout of the slot
+  embedding; 'inserted' is a nonlinear property (part points coincide with fixture
+  points) not linearly present, so a sharp selector keeps the nearest part even when
+  it is finished. The single-part policy itself never learned to leave a finished
+  part.
+fix:
+  edit_types:
+  - unit_repurpose
+  procedure:
+  - 'Not solved. Needed: a per-slot nonlinear ''inserted'' feature that reaches only
+    the pooling keys (e.g. an extension point on per-slot tokens feeding pool.k, or
+    a dead encoder unit to repurpose), keeping values unchanged so single-slot retention
+    stays exact.'
+  template: null
+results:
+- run: previous attempt select_v1
+  metric: success
+  base: 0.0
+  after: 0.0
+  delta: 0/6 -> 0/10
+  retention: exact (slotcheck 0)
+  takt: timeout
+  cost:
+    episodes: 10
+    batches: 1
+    usd: null
+    human: null
+- run: this attempt
+  metric: success
+  base: 0.0
+  after: null
+  delta: null
+  retention: null
+  takt: null
+  cost:
+    episodes: 0
+    batches: 0
+    usd: null
+    human: 1 agent call, ~16 turns, ~20 min
+side_effects:
+- none (base resubmitted)
+failed_attempts:
+- 'sharp nearest-part attention (previous attempt): 0/10, locks on the first inserted
+  part'
+- 'mean-difference ''inserted'' direction in tok space (offline): not separable on
+  held-out episodes'
+sources:
+- DIAGNOSIS.md
+- previous_attempt/DIAGNOSIS.md
+- scripts/a1.py
+- scripts/a2.py
+- scripts/a3.py
+- reports/diag_002.md
+confidence: medium
+review:
+  by: null
+  date: null
+  notes: null
+kb_usage:
+  consulted:
+  - p3-mlp-friction-gated-residual
+  - b-ode-friction-press-reduction
+  - p3-mlp-wrench-bias-retare
+  - b-ode-wrench-bias-force-loop
+  - a1-asinh-bias-behind-nonlinear-input
+  used: []
+  notes: All matched only generic timeout/stall tags; the OOD here is in the slot
+    channels (multi-part set input), no friction or wrench signature.
