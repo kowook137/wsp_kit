@@ -35,5 +35,5 @@ def test_search_and_review_flow(tmp_path):
     blind = KB(tmp_path / "kb", exclude=["c10-ode-position-ood-virtual-target"])
     assert all(r["id"] != "c10-ode-position-ood-virtual-target" for r in blind.search({"ood:hole_belief": 1.0}, k=20))
     d = yaml.safe_load((tmp_path / "kb" / "entries" / "b-ode-localization-offset.yaml").read_text()); d["id"] = "new-test-entry"
-    kb.add_draft(d); assert [x["id"] for x in kb.pending()] == ["new-test-entry"]
-    kb.approve("new-test-entry", by="tester"); assert kb.get("new-test-entry")["status"] == "approved" and not kb.pending()
+    kb.add_draft(d); assert "new-test-entry" in [x["id"] for x in kb.pending()]
+    kb.approve("new-test-entry", by="tester"); assert kb.get("new-test-entry")["status"] == "approved" and "new-test-entry" not in [x["id"] for x in kb.pending()]

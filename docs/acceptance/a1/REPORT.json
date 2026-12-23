@@ -1,0 +1,41 @@
+{
+ "tensors_identical": true,
+ "n_tensors": 50,
+ "added_params": 463400,
+ "v13/r1": {
+  "success": 0.895,
+  "orig_success": 0.895,
+  "same_outcomes": 200,
+  "n": 200
+ },
+ "base/r1": {
+  "success": 0.92,
+  "orig_success": 0.92,
+  "same_outcomes": 200,
+  "n": 200
+ },
+ "v13/r5": {
+  "success": 0.94,
+  "orig_success": 0.94,
+  "same_outcomes": 200,
+  "n": 200
+ },
+ "base/r5": {
+  "success": 0.055,
+  "orig_success": 0.055,
+  "same_outcomes": 200,
+  "n": 200
+ },
+ "v13/r10": {
+  "success": 0.655,
+  "orig_success": 0.655,
+  "same_outcomes": 200,
+  "n": 200
+ },
+ "base/r10": {
+  "success": 0.0,
+  "orig_success": 0.0,
+  "same_outcomes": 200,
+  "n": 200
+ }
+}

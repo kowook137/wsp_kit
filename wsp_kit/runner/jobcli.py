@@ -78,6 +78,7 @@ def collect(jid):
         e = yaml.safe_load((jd / "kb_draft.yaml").read_text())
         ku = e.get("kb_usage") or {}
         ku["logged_by_tool"] = dict(shown_in_search_or_report=shown, opened=opened)
-        e["kb_usage"] = ku; e.setdefault("review", {}); e["review"] = dict(by=None, date=None, notes=f"draft from {jid}")
+        e["kb_usage"] = ku; e["review"] = dict(by=None, date=None, notes=f"draft from {jid}")
+        e["sources"] = [s if s.startswith("/") else str(ws / s) for s in e.get("sources", [])] + [str(jd)]
         p = KB().add_draft(e, overwrite=True); out["kb_pending"] = str(p)
     return out

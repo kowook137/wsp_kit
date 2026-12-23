@@ -1,0 +1,206 @@
+{
+ "job": "job_1117_b377e1",
+ "submitted": "v2",
+ "holdout": {
+  "base|r1+z=-0.02": {
+   "n": 100,
+   "labelled": 100,
+   "success": 0.37,
+   "outcomes": {
+    "success": 37,
+    "abort_workspace": 7,
+    "abort_force": 54,
+    "timeout": 2
+   },
+   "takt_mean": 5.633,
+   "takt_success_mean": 5.65
+  },
+  "v2|r1+z=-0.02": {
+   "n": 100,
+   "labelled": 100,
+   "success": 0.82,
+   "outcomes": {
+    "success": 82,
+    "abort_workspace": 10,
+    "timeout": 5,
+    "abort_force": 3
+   },
+   "takt_mean": 4.917,
+   "takt_success_mean": 4.762
+  },
+  "delta|r1+z=-0.02": {
+   "n": 100,
+   "delta": 0.45,
+   "se": 0.0592
+  },
+  "base|r1": {
+   "n": 100,
+   "labelled": 100,
+   "success": 0.92,
+   "outcomes": {
+    "abort_force": 2,
+    "success": 92,
+    "abort_workspace": 4,
+    "timeout": 2
+   },
+   "takt_mean": 4.461,
+   "takt_success_mean": 4.429
+  },
+  "v2|r1": {
+   "n": 100,
+   "labelled": 100,
+   "success": 0.95,
+   "outcomes": {
+    "abort_workspace": 5,
+    "success": 95
+   },
+   "takt_mean": 4.343,
+   "takt_success_mean": 4.407
+  },
+  "delta|r1": {
+   "n": 100,
+   "delta": 0.03,
+   "se": 0.0171
+  }
+ },
+ "cost": {
+  "robot": {
+   "batches": 2,
+   "episodes": 30,
+   "interventions": 0,
+   "open": 0
+  },
+  "requests": [
+   {
+    "id": "rq_1117200048_5498",
+    "model": "v2",
+    "n": 15,
+    "state": "done",
+    "approved_by": "auto (testbed stand-in for human approval)",
+    "gate_override": null
+   },
+   {
+    "id": "rq_1117200358_e8ec",
+    "model": "v3",
+    "n": 15,
+    "state": "done",
+    "approved_by": "auto (testbed stand-in for human approval)",
+    "gate_override": null
+   }
+  ],
+  "llm_usd": 8.36,
+  "llm_calls": 3,
+  "waited_for_robot_s": 0,
+  "turns": 86
+ },
+ "kb_usage": {
+  "shown": [
+   "b-ode-friction-press-reduction",
+   "b-ode-localization-offset",
+   "c10-ode-position-ood-approach-gate",
+   "c10-ode-position-ood-virtual-target",
+   "c2-ode-position-ood-shape-fixed-failed"
+  ],
+  "opened": [
+   "c10-ode-position-ood-virtual-target",
+   "c2-ode-position-ood-shape-fixed-failed"
+  ],
+  "calls": 5
+ },
+ "kb_pending": "/home/wook/Airlab/weight_as_policy/wsp_kit/kb/pending/ode-target-height-constant-in-training.yaml",
+ "lineage": {
+  "name": "v2",
+  "sha": "bffc72a95a740078",
+  "created": "2026-11-17T19:59:35",
+  "parent": "base",
+  "patch": "patches/v2.py",
+  "status": "candidate",
+  "note": null,
+  "patch_env": {
+   "omp_threads": null,
+   "torch": "2.15.0+cpu",
+   "python": "3.11.18"
+  },
+  "check": {
+   "added_params": 24448
+  },
+  "arch": {
+   "blocks": [
+    {
+     "inputs": [
+      "x"
+     ],
+     "layers": [
+      [
+       "linear",
+       256
+      ],
+      [
+       "tanh"
+      ],
+      [
+       "linear",
+       2,
+       "nobias"
+      ],
+      [
+       "linear",
+       512,
+       "nobias"
+      ]
+     ],
+     "mode": "add",
+     "name": "vcond",
+     "to": "hc_pre"
+    },
+    {
+     "inputs": [
+      "an",
+      "x_now"
+     ],
+     "layers": [
+      [
+       "linear",
+       128
+      ],
+      [
+       "tanh"
+      ],
+      [
+       "linear",
+       1,
+       "nobias"
+      ],
+      [
+       "linear",
+       512,
+       "nobias"
+      ]
+     ],
+     "mode": "add",
+     "name": "vfield",
+     "to": "h0"
+    }
+   ],
+   "lora": [],
+   "version": 1
+  },
+  "changed": {
+   "cond_net.0.weight": {
+    "n_changed": 1024,
+    "l2": 2.269456
+   }
+  },
+  "added": [
+   "arch.json",
+   "ext.vcond.0.bias",
+   "ext.vcond.0.weight",
+   "ext.vcond.2.weight",
+   "ext.vcond.3.weight",
+   "ext.vfield.0.bias",
+   "ext.vfield.0.weight",
+   "ext.vfield.2.weight",
+   "ext.vfield.3.weight"
+  ]
+ }
+}

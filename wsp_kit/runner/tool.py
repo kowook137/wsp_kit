@@ -76,6 +76,14 @@ def _kb_log(jd, rec):
         f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), **rec}) + "\n")
 
 
+def _clean(text):
+    """Remove operator-side paths (kit, python env) from text shown to the agent."""
+    from .workspace import KIT
+    for p in sorted({str(KIT), sys.prefix, sys.base_prefix}, key=len, reverse=True):
+        text = text.replace(p, "<operator>")
+    return text
+
+
 def _sandbox_cmd(ws, script, args):
     return [sys.executable, "-I", str(pathlib.Path(__file__).parent / "sandbox_py.py"), str(ws), str(script), *map(str, args)]
 
@@ -182,8 +190,11 @@ def main():
                 p = (ws / rest[1]).resolve()
                 if not str(p).startswith(str(ws)):
                     raise SystemExit("draft must be inside the workspace")
-                e = yaml.safe_load(p.read_text()); e["status"] = "pending"
-                schema.validate(e)
+                try:
+                    e = yaml.safe_load(p.read_text()); e["status"] = "pending"
+                    schema.validate(e)
+                except (schema.SchemaError, yaml.YAMLError, TypeError, AttributeError) as ex:
+                    raise SystemExit(f"KB draft invalid: {ex}")
                 dst = jd / "kb_draft.yaml"; dst.write_text(yaml.safe_dump(e, sort_keys=False, allow_unicode=True))
                 print(f"draft {e['id']} valid; registered for human review"); _kb_log(jd, dict(cmd="kb draft", id=e["id"]))
             else:
@@ -208,7 +219,7 @@ def main():
             os.chmod(ws / "models", 0o755)
             r = subprocess.run(_sandbox_cmd(ws, runner, [pp, ws / "models" / f"{src}.pt", tmp]), capture_output=True, text=True, timeout=900, cwd=ws)
             if r.returncode != 0 or not tmp.exists():
-                raise SystemExit("patch failed:\n" + (r.stdout + r.stderr)[-3000:])
+                raise SystemExit("patch failed:\n" + _clean(r.stdout + r.stderr)[-3000:])
             import torch
             sd1 = torch.load(tmp, map_location="cpu", weights_only=True); tmp.unlink()
             try:
@@ -252,7 +263,7 @@ def main():
                 raise SystemExit("script must be inside the workspace")
             r = subprocess.run(_sandbox_cmd(ws, sp, rest[1:]), capture_output=True, text=True, timeout=900, cwd=ws,
                                env={"OMP_NUM_THREADS": "4", "PATH": "/usr/bin:/bin"})
-            out = r.stdout + ("\n[stderr]\n" + r.stderr if r.stderr else "")
+            out = _clean(r.stdout + ("\n[stderr]\n" + r.stderr if r.stderr else ""))
             print(out[-20000:]); print(f"[output truncated: {len(out)} chars]" if len(out) > 20000 else "", end="")
         elif cmd == "submit":
             m = _model(ws, rest[0]); st["submitted"] = m; print(f"submitted {m}"); rec["result"] = m

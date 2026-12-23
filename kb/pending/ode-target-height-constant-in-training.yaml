@@ -1,0 +1,154 @@
+id: ode-target-height-constant-in-training
+title: Hole height changed, but height was constant in training - belief-gated virtual-height
+  map
+status: pending
+origin: natural
+policy_kinds:
+- ode
+task: FR5 full-task peg-in-hole from a fixed start; hole top moved from z=0.10 (constant
+  in all demos) to z=0.08
+symptoms:
+  text: After a cell change the policy succeeds less often (30 %). It slows down at
+    the old hole-top height (long takt), then descends into the hole below the training
+    height range, speeds up / jams and aborts on force; occasional runaways. hole_belief
+    z is 100 % OOD (a constant channel in training); tip z / q OOD only in the final
+    phase. x/y alignment is fine.
+  tags:
+    ood:hole_belief: 1.0
+    takt:long: 0.85
+    end:contact: 0.85
+    outcome:abort_force: 0.55
+    force:peak_high: 0.35
+    motion:stall: 0.35
+    outcome:abort_workspace: 0.15
+    motion:runaway: 0.15
+diagnosis:
+  evidence:
+  - what: hole_belief[2] constant 0.100 in all training demos, 0.080 in all deployed
+      episodes (normaliser scale 1 = constant channel)
+    observable: real_log
+  - what: slow insertion phase starts at the same ABSOLUTE height as in training (old
+      hole top), 2 cm above the new one
+    observable: real_log
+  - what: force aborts begin 7-15 mm inside the hole, below the training tip-z minimum,
+      with growing joint speeds
+    observable: real_log
+  discriminating_tests:
+  - test: 'plot tip z minus belief z per phase: phase changes happen at fixed absolute
+      z, not relative to the belief'
+    observable: real_log
+  - test: 'offline: map the inputs to a virtual world with the hole at the training
+      height; OOD fractions of tip z / q go to ~0'
+    observable: real_log
+  - test: rollout of the virtual-height model
+    observable: rollout_request
+cause: The target height was never varied in the demonstrations, so the network ignores
+  the belief z channel and encodes the target height in absolute tip height / joint
+  angles. A lower hole puts the final insertion into an unseen height range.
+fix:
+  edit_types:
+  - virtual_obs
+  - residual_block
+  - closed_form
+  procedure:
+  - Virtual height map z' = z + D(z,d), D = d (z_start - z)/(z_start - z_old + d),
+    d = z_old - belief_z (start pose fixed, hole -> training height).
+  - 'Shift joint angles consistently: q'' = q + J D with J = dq/dz from a least-squares
+    fit on training data; shift the ODE state the same way using a linear z(q) fit.'
+  - Zero the cond_net.0 columns of the constant belief-z channel (exact on training
+    data).
+  - 'Implement D(z,d) as extension blocks (to hc_pre and h0) of paired tanh features
+    tanh(a d + b z + c) - tanh(b z + c): exactly identity at d = 0 (retention). Fit
+    by truncated-SVD least squares; write through the base q / tip-z / field.inp columns.'
+  - 'Do not use odd-in-d pairs (tanh(ad+p) - tanh(-ad+p)): D is not odd in d; the
+    fit error was 1 cm.'
+  - 'Optional (v3): height-dependent J(z) = J0 + J1 z fitted so a quadratic FK moves
+    the tip purely vertically; removes entry contact forces but did not improve success
+    here.'
+  template: null
+results:
+- run: cell_4d7af2 v2
+  metric: success rate (same cell)
+  base: 0.3
+  after: 0.8
+  delta: +0.50 (6/20 -> 12/15, Fisher p~0.007)
+  retention: training states max |dAction| 4e-5 rad (identity by construction)
+  takt: successes 5.47 s -> 4.34 s
+  cost:
+    episodes: 15
+    batches: 1
+    usd: null
+    human: operator rollouts
+- run: cell_4d7af2 v3 (J(z) variant)
+  metric: success rate (same cell)
+  base: 0.3
+  after: 0.733
+  delta: +0.43 (11/15)
+  retention: max |dAction| 8e-5 rad
+  takt: successes 4.87 s
+  cost:
+    episodes: 15
+    batches: 1
+    usd: null
+    human: operator rollouts
+side_effects:
+- 'v2: entry contact forces 15-24 N in most insertions (training ~1 N); from the ~0.6
+  mm lateral mismatch of a constant J. v3 removes it (<=1.7 N in 9/11) but its end
+  offset flips to -0.75 mm and takt is longer.'
+- Follows the belief height faithfully; a wrong height belief is followed.
+- '~20 % failures remain: lateral runaway during approach, jams at the rim, rare start
+  stalls (also seen with the base).'
+failed_attempts:
+- 'v1: exact linear fold of a fixed (not belief-gated) map into cond_net.0 + field.inp/out
+  conjugation - correct in the new cell offline, but gate FAIL on retention (0.038
+  rad on training states).'
+- 'Odd-in-d random features for the gate: cannot represent the non-odd target (1 cm
+  error).'
+sources:
+- /home/wook/Airlab/weight_as_policy/wsp_kit_ws/cell_4d7af2/reports/diag_002.md
+- /home/wook/Airlab/weight_as_policy/wsp_kit_ws/cell_4d7af2/reports/diag_v2.md
+- /home/wook/Airlab/weight_as_policy/wsp_kit_ws/cell_4d7af2/reports/gate_v2.json
+- /home/wook/Airlab/weight_as_policy/wsp_kit_ws/cell_4d7af2/reports/gate_v3.json
+- /home/wook/Airlab/weight_as_policy/wsp_kit_ws/cell_4d7af2/patches/v2_belief_gated_height.py
+- /home/wook/Airlab/weight_as_policy/wsp_kit_ws/cell_4d7af2/patches/v3_belief_gated_height_jz.py
+- /home/wook/Airlab/weight_as_policy/wsp_kit_ws/cell_4d7af2/DIAGNOSIS.md
+- /home/wook/Airlab/weight_as_policy/wsp_kit_ws/cell_4d7af2/REPORT.md
+- /home/wook/Airlab/weight_as_policy/wsp_kit/runs/jobs/job_1117_b377e1
+confidence: medium
+review:
+  by: null
+  date: null
+  notes: draft from job_1117_b377e1
+kb_usage:
+  consulted:
+  - c10-ode-position-ood-virtual-target
+  - c2-ode-position-ood-shape-fixed-failed
+  - c10-ode-position-ood-approach-gate
+  - b-ode-localization-offset
+  - b-ode-friction-press-reduction
+  used:
+  - c10-ode-position-ood-virtual-target
+  - c2-ode-position-ood-shape-fixed-failed
+  notes: 'c10 virtual-target: idea adopted (virtual observation), here a 1-D height
+    map with a small exactly-gated block. c2 shape-fixed-failed: warning about consistent
+    mapping of q / tip / belief heeded; the residual inconsistency of a constant J
+    still showed up as entry force. approach-gate not needed (target only 2 cm away,
+    in z). localization-offset not applicable (belief is correct). friction-press-reduction
+    rejected (no deep-phase aborts after fix).'
+  logged_by_tool:
+    shown_in_search_or_report:
+    - b-ode-friction-press-reduction
+    - b-ode-localization-offset
+    - c10-ode-position-ood-approach-gate
+    - c10-ode-position-ood-virtual-target
+    - c2-ode-position-ood-shape-fixed-failed
+    opened:
+    - c10-ode-position-ood-virtual-target
+    - c2-ode-position-ood-shape-fixed-failed
+related:
+- c10-ode-position-ood-virtual-target
+- c2-ode-position-ood-shape-fixed-failed
+notes: 'OPERATOR HOLDOUT JUDGEMENT (testbed, not seen by the agent; n=100 each, paired):
+  target cell base 0.37 -> v2 0.82 (delta +0.45 +- 0.0592); takt of successes 5.65
+  -> 4.762 s; retention in the original cell 0.92 -> 0.95 (delta +0.03 +- 0.0171).
+  Total cost: 30 robot episodes in 2 batches, $8.36 LLM, 0 human interventions.'

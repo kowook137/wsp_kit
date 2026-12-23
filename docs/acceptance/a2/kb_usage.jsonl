@@ -1,0 +1,5 @@
+{"ts": "2026-11-17T19:52:06", "cmd": "diagnose", "shown": ["c10-ode-position-ood-approach-gate", "c10-ode-position-ood-virtual-target", "c2-ode-position-ood-shape-fixed-failed", "b-ode-localization-offset", "b-ode-friction-press-reduction"]}
+{"ts": "2026-11-17T19:52:16", "cmd": "kb show", "id": "c10-ode-position-ood-virtual-target"}
+{"ts": "2026-11-17T19:52:16", "cmd": "kb show", "id": "c2-ode-position-ood-shape-fixed-failed"}
+{"ts": "2026-11-17T20:01:11", "cmd": "diagnose", "shown": ["c10-ode-position-ood-approach-gate", "c10-ode-position-ood-virtual-target", "c2-ode-position-ood-shape-fixed-failed", "b-ode-localization-offset", "b-ode-friction-press-reduction"]}
+{"ts": "2026-11-17T20:05:36", "cmd": "kb draft", "id": "ode-target-height-constant-in-training"}
