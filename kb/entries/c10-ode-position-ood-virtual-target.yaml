@@ -1,0 +1,43 @@
+id: c10-ode-position-ood-virtual-target
+title: Target outside the training range - feed the base a saturated virtual target (architecture extension)
+status: approved
+origin: natural
+policy_kinds: [ode]
+task: FR5 full-task peg-in-hole from a fixed start; holes up to +-10 cm vs +-1 cm in training
+symptoms:
+  text: >-
+    Same as c2-ode-position-ood-shape-fixed-failed: target and arm-pose inputs far outside the training data, the
+    arm flails / leaves the workspace; fine where the target lies inside the training range.
+  tags: {"ood:hole_belief": 1.0, "ood:tip_pos": 1.0, "ood:q": 0.967, "ood:rot_err": 0.967, "motion:runaway": 0.933, "ood:qd": 0.933, "ood:tip_vel": 0.933, "goal:far_end": 0.917, "outcome:abort_workspace": 0.867, "end:contact_lost": 0.817, "outcome:abort_force": 0.133, "end:approach": 0.1, "force:none": 0.1, "end:contact": 0.083}
+diagnosis:
+  evidence:
+    - {what: "normaliser limits / training range of hole_belief and q: far-target values map far outside [-1, 1]", observable: real_log}
+    - {what: "labelled logs: failures concentrate where the target is outside the training range", observable: real_log}
+  discriminating_tests:
+    - {test: "offline replay with the target input replaced by an in-range 'carrot' point: planned actions become training-like", observable: real_log}
+cause: Covariate shift of the target position beyond the training range (no extrapolation in the network).
+fix:
+  edit_types: [virtual_obs, residual_block, capacity, closed_form]
+  procedure:
+    - "Keep the base skill; change what it sees: a saturating virtual target ('carrot') at most ~8 mm from the current tip, moving toward the real target, so every input the base sees stays inside its training range."
+    - "Implement as declarative extension blocks: random tanh features of the observation (4004 condition-stage + 2000 field-stage units) fitted by least squares to the exact virtual-observation correction, written into the condition / field; plus a virtual z lift during approach."
+    - "Optional speed block (FiLM on the field output, base-yaw dependent gain up to 9x) so far targets are reached within the time limit."
+    - "Added 463k parameters (cap 931k = 25 % of base)."
+  template: templates/virtual_obs_block.py
+results:
+  - {run: "C10 agent B cell_9ea81c (v13)", metric: "holdout success n=200 r1/r5/r10", base: 0.055, after: 0.940, delta: "r5 +0.885±0.023, r10 +0.655±0.034", retention: "r1 -0.025±0.029 (n.s.)", takt: "successful episodes ~4.4 s (r1/r5) and 5.4 s (r10) vs base 4.4 s", cost: {episodes: 2254, batches: null, usd: 9.44, human: none}}
+side_effects:
+  - "r10 still 34 % failures (44 workspace, 23 force aborts)."
+  - "Relies on the believed target input; a wrong belief is followed faithfully."
+failed_attempts:
+  - "Shape-fixed edits (C2): see c2-ode-position-ood-shape-fixed-failed."
+  - "Gradient-trained adapter of the same kind (769k params) on 10-50 new demos: r5 at most +0.14, r10 ~0 (frozen base sees out-of-range inputs; step-0 loss 1189)."
+  - "Full fine-tune with a refitted normaliser: 0 on every ring (the refit breaks the warm start; expert-only replay forgets the base's DAgger data)."
+sources:
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/c/RESULTS_C10.md
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/p3/cell_9ea81c/patch_v13.py
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/p3/cell_9ea81c/DIAGNOSIS_at_first_patch.md
+  - "wsp_kit runs/accept1/REPORT.json (bit-exact reproduction with the kit)"
+confidence: high
+review: {by: "operator (seeded from report)", date: "2026-11-17", notes: "reproduced bit-exactly with the kit (acceptance 1); symptom tags measured with wsp diagnose (testbed, 60 base episodes, full region)"}
+related: [c10-ode-position-ood-approach-gate, c2-ode-position-ood-shape-fixed-failed]

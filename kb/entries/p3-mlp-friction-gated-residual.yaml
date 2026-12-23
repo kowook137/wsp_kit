@@ -1,0 +1,36 @@
+id: p3-mlp-friction-gated-residual
+title: Higher surface friction (part/material change) - search stalls on the surface
+status: approved
+origin: injected
+policy_kinds: [mlp]
+task: FR5 peg-in-hole contact phase (sim)
+symptoms:
+  text: >-
+    The peg presses on the surface and the lateral search motion sticks (stick-slip), so it rarely reaches the hole;
+    timeouts with long contact. Inputs inside the training range; force direction ratio about the friction coefficient.
+  tags: {"outcome:timeout": 0.6, "takt:long": 0.7, "motion:stall": 0.6, "jam": 0.3, "end:contact": 0.9}
+diagnosis:
+  evidence:
+    - {what: "lateral/normal force ratio while sliding ~0.7-0.9 in every direction (training ~0.3)", observable: real_log}
+    - {what: "tip speed drops while lateral force rises during the surface search (stick)", observable: real_log}
+  discriminating_tests:
+    - {test: "ratio is direction independent (vs localisation offset: rim-side only)", observable: real_log}
+cause: Friction coefficient of the new part/surface much higher than in the training cell.
+fix:
+  edit_types: [unit_repurpose, ridge_refit, residual_block, closed_form]
+  procedure:
+    - "Build a contact-phase-gated residual controller inside the network: repurpose low-importance hidden units (refit their old contribution onto the others by ridge LS)."
+    - "Gate on height above the surface and on contact force; on the surface band raise lateral search stiffness and lower the press force (~2.5 N); at the hole entry comply laterally and push."
+    - "Map the residual to the action space through a constant Jacobian fitted by least squares from logged qd -> tip velocity."
+results:
+  - {run: "P3 round 1 cell_89fe66 (friction/2, MLP)", metric: "holdout success n=200", base: 0.390, after: 0.985, delta: "+0.595±0.035", retention: "nominal +0.070±0.024", takt: null, cost: {episodes: 2036, batches: null, usd: 3.93, human: none}}
+  - {run: "A1 6.4 asinh base (friction/2)", metric: "holdout success n=200", base: 0.365, after: 0.945, delta: "+0.580±0.035", retention: "nominal +0.095±0.021", takt: null, cost: {episodes: 1873, batches: null, usd: 1.91, human: none}}
+side_effects:
+  - "None observed on nominal (+0.07); transfer to mu 0.9: 0.965 (MLP) / 0.85 (asinh, simpler input re-map edit)."
+failed_attempts: []
+sources:
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/p3/RESULTS_round1.md
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/a1/RESULTS_6.4.md
+confidence: high
+review: {by: "operator (seeded from report)", date: "2026-11-17", notes: "symptom tag weights estimated from the reports (not measured with wsp diagnose: the testbed has no contact-only cell)"}
+related: [b-ode-friction-press-reduction]

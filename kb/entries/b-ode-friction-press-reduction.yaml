@@ -1,0 +1,29 @@
+id: b-ode-friction-press-reduction
+title: Higher friction on an ODE policy - lower the press force in condition space
+status: approved
+origin: injected
+policy_kinds: [ode]
+task: FR5 peg-in-hole contact phase (sim), ODE policy
+symptoms:
+  text: Surface search sticks (stick-slip), long contact, timeouts; inputs inside the training range.
+  tags: {"outcome:timeout": 0.5, "takt:long": 0.6, "motion:stall": 0.5, "jam": 0.3, "end:contact": 0.9}
+diagnosis:
+  evidence:
+    - {what: "slip ratio (lateral/normal force while sliding) 0.70 in all directions", observable: real_log}
+  discriminating_tests:
+    - {test: "direction independence of the ratio (vs localisation offset)", observable: real_log}
+cause: Friction coefficient 0.7 (training 0.3).
+fix:
+  edit_types: [ridge_refit, closed_form]
+  procedure:
+    - "Ridge-LS refit of cond_net.2 so that on surface-search states the condition equals the condition of the same state with tip height +3 mm (press 4.8 -> 3.3 N), and is unchanged on approach and in-hole states."
+results:
+  - {run: "B §7 cell_da8068 (friction/2, ODE)", metric: "holdout success n=200", base: 0.410, after: 0.680, delta: "+0.270±0.035", retention: "nominal +0.075±0.024", takt: null, cost: {episodes: 1223, batches: null, usd: 4.74, human: none}}
+side_effects: []
+failed_attempts:
+  - "Only half the gap closed; the MLP-style gated residual controller was not found for the ODE (all agent edits were in the condition pathway, none in the vector field)."
+sources:
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/b/RESULTS_7_repair.md
+confidence: medium
+review: {by: "operator (seeded from report)", date: "2026-11-17", notes: "symptom tag weights estimated from the reports (not measured with wsp diagnose: the testbed has no contact-only cell)"}
+related: [p3-mlp-friction-gated-residual]

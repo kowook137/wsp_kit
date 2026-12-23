@@ -1,0 +1,35 @@
+id: b-ode-wrench-bias-force-loop
+title: F/T bias on an ODE policy - bias real but not the limiting factor; fault-specific force loop overfits
+status: approved
+origin: injected
+policy_kinds: [ode]
+task: FR5 peg-in-hole contact phase (sim), ODE policy (chunked neural-ODE action head)
+symptoms:
+  text: >-
+    Free-air Fz offset (-8 N) is visible in the logs, but success is only mildly reduced (0.82 vs 0.895 nominal):
+    a few surface-search stalls.
+  tags: {"ood:wrench": 0.9, "motion:stall": 0.2, "outcome:timeout": 0.1}
+diagnosis:
+  evidence:
+    - {what: "free-air mean wrench[2] = -8.0 N", observable: real_log}
+    - {what: "re-tare (normaliser shift) gives the same dev success as the base (0.850 vs 0.850, n=200): the bias does not limit this policy", observable: sim_only}
+  discriminating_tests:
+    - {test: "rollout request: re-tared model vs base, paired; if no gain, the bias is not the cause of the remaining failures", observable: rollout_request}
+cause: Constant F/T bias; the ODE base is largely robust to it. Remaining failures are surface-search stalls.
+fix:
+  edit_types: [unit_repurpose, ridge_refit, closed_form]
+  procedure:
+    - "Prefer the plain re-tare (affine_input) if anything; it is safe in both cases."
+    - "The agent instead repurposed one cond_net.0 unit as a contact-force sensor with the bias baked in and wrote a condition-space direction (ridge LS on field Jacobians) that lifts the target ~1 mm when pressing - effective but fault specific."
+results:
+  - {run: "B §7 cell_854e68 (wrench_bias/2, ODE)", metric: "holdout success n=200", base: 0.820, after: 0.970, delta: "+0.150±0.027", retention: "nominal -0.895±0.022 (0.000)", takt: null, cost: {episodes: 1481, batches: null, usd: 2.94, human: none}}
+side_effects:
+  - "SEVERE: the force loop hard-codes the -8 N bias; without the bias (nominal) success is 0.000, at -12 N 0.095. Never deploy a bias-specific constant without a no-fault check."
+failed_attempts:
+  - "Re-tare alone: no gain on this base (0.850 vs 0.850)."
+sources:
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/b/RESULTS_7_repair.md
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/p3/cell_854e68/
+confidence: medium
+review: {by: "operator (seeded from report)", date: "2026-11-17", notes: "symptom tag weights estimated from the reports (not measured with wsp diagnose: the testbed has no contact-only cell)"}
+related: [p3-mlp-wrench-bias-retare]

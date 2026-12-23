@@ -1,0 +1,35 @@
+id: b-ode-localization-offset
+title: Hole-localisation offset on an ODE policy - re-centre the belief and q_ref inputs
+status: approved
+origin: injected
+policy_kinds: [ode]
+task: FR5 peg-in-hole contact phase (sim), ODE policy
+symptoms:
+  text: >-
+    Peg lands ~1 mm beside the hole, search fails, timeouts; lateral force at the rim misread as friction.
+  tags: {"outcome:timeout": 0.8, "takt:long": 0.9, "motion:stall": 0.3, "end:contact": 0.95}
+diagnosis:
+  evidence:
+    - {what: "biased drop points relative to the believed hole, consistent direction", observable: real_log}
+    - {what: "lateral/normal force ratio ~0.7 only toward one side (rim contact)", observable: real_log}
+  discriminating_tests:
+    - {test: "friction vs offset: direction dependence of the lateral force ratio", observable: real_log}
+cause: Constant belief offset (-1.2, +0.9) mm; the policy locates itself through BOTH the belief-relative tip position and the joint reference.
+fix:
+  edit_types: [normalizer, affine_input, ridge_refit]
+  procedure:
+    - "Shift the normaliser offset of tip_rel x/y by the estimated offset."
+    - "Shift q_ref consistently: delta_q = J^-1 [offset; 0] with J regressed from logged q -> tip motion."
+    - "Optional: reduce the surface press force in condition space (ridge LS, phase-gated)."
+results:
+  - {run: "B §7 cell_3dc7e1 (pose_offset/2, ODE)", metric: "holdout success n=200", base: 0.025, after: 0.955, delta: "+0.930±0.019", retention: "nominal -0.675±0.041", takt: null, cost: {episodes: 2121, batches: null, usd: 4.53, human: none}}
+side_effects:
+  - "Fault specific: nominal 0.22 (-0.675)."
+failed_attempts:
+  - "First hypothesis: high friction (wrong primary), as in P3."
+sources:
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/b/RESULTS_7_repair.md
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/p3/cell_3dc7e1/
+confidence: high
+review: {by: "operator (seeded from report)", date: "2026-11-17", notes: "symptom tag weights estimated from the reports (not measured with wsp diagnose: the testbed has no contact-only cell)"}
+related: [p3-mlp-localization-offset]

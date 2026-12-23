@@ -1,0 +1,33 @@
+id: c10-ode-position-ood-approach-gate
+title: Target outside the training range - embedded go-to-target block that gates the base (works, but is a controller)
+status: approved
+origin: natural
+policy_kinds: [ode]
+task: FR5 full-task peg-in-hole from a fixed start; holes up to +-10 cm vs +-1 cm in training
+symptoms:
+  text: Same as c10-ode-position-ood-virtual-target.
+  tags: {"ood:hole_belief": 1.0, "ood:tip_pos": 1.0, "ood:q": 0.967, "ood:rot_err": 0.967, "motion:runaway": 0.933, "ood:qd": 0.933, "ood:tip_vel": 0.933, "goal:far_end": 0.917, "outcome:abort_workspace": 0.867, "end:contact_lost": 0.817, "outcome:abort_force": 0.133, "end:approach": 0.1, "force:none": 0.1, "end:contact": 0.083}
+diagnosis:
+  evidence:
+    - {what: "normaliser limits / training range of the target and pose inputs", observable: real_log}
+  discriminating_tests:
+    - {test: "rollout request: base started near the target (inside range) succeeds -> the insertion skill is intact, only the approach fails", observable: rollout_request}
+cause: Covariate shift of the target position beyond the training range.
+fix:
+  edit_types: [residual_block, virtual_obs, capacity, closed_form]
+  procedure:
+    - "Blocks vq_c / vq_f (condition and field corrections), rotv (exact base-rotation symmetry), and a FiLM gate on the field output."
+    - "The gate mutes the base far from the target and drives the tip toward the believed target at ~0.15 m/s; near the target the base takes over."
+    - "Fitted in closed form (IK, rotation symmetry, random-feature least squares); 541k added parameters."
+results:
+  - {run: "C10 agent A cell_1fd5af (v6a)", metric: "holdout success n=200 r1/r5/r10", base: 0.055, after: 0.875, delta: "r5 +0.820±0.027, r10 +0.855±0.025", retention: "r1 -0.120±0.034 (37 force aborts vs 3)", takt: null, cost: {episodes: 2195, batches: null, usd: 11.25, human: none}}
+side_effects:
+  - "Nominal (in-range) retention cost -0.12 (force aborts)."
+  - "This is effectively a hand-built approach controller inside the network, close to the 'move toward the known target' approach the user rejected as a hint; it was found without a hint. Prefer c10-ode-position-ood-virtual-target when retention matters."
+failed_attempts: []
+sources:
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/c/RESULTS_C10.md
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/p3/cell_1fd5af/
+confidence: medium
+review: {by: "operator (seeded from report)", date: "2026-11-17", notes: "flagged: embedded controller; symptom tags measured with wsp diagnose (testbed, 60 base episodes, full region)"}
+related: [c10-ode-position-ood-virtual-target]

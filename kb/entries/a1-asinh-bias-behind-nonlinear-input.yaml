@@ -1,0 +1,35 @@
+id: a1-asinh-bias-behind-nonlinear-input
+title: Sensor bias behind a fixed nonlinear input encoding (asinh force compression)
+status: approved
+origin: injected
+policy_kinds: [mlp]
+task: FR5 peg-in-hole contact phase (sim); the policy input applies w' = s*asinh(w/s) to the wrench before normalising
+symptoms:
+  text: >-
+    Same as a constant F/T bias (free-air force offset), but the policy collapses harder (base 0.00 vs 0.385 for the
+    linear encoding) and a simple shift of the normaliser mean does not remove the effect at all force levels.
+  tags: {"ood:wrench": 0.9, "outcome:timeout": 0.4, "outcome:abort_force": 0.3, "takt:long": 0.3}
+diagnosis:
+  evidence:
+    - {what: "free-air wrench offset (-8 N on Fz) in the logs", observable: real_log}
+    - {what: "policy definition has a fixed nonlinear transform before the normaliser (force_scale tensor)", observable: real_log}
+  discriminating_tests:
+    - {test: "offline: compare transformed inputs with/without the bias at several force levels; a mean shift is exact only at one level", observable: real_log}
+cause: Additive bias that becomes non-additive after the fixed asinh encoding.
+fix:
+  edit_types: [affine_input, normalizer, closed_form]
+  procedure:
+    - "Estimate the bias from free-air samples."
+    - "Fit an affine re-map of the TRANSFORMED channel by least squares over the working force range (in_mean and in_std of that channel), instead of a mean shift."
+    - "Check the residual error over the force range offline; accept overestimation of large forces if insertion forces stay small."
+results:
+  - {run: "A1 6.4 (asinh base, wrench_bias/2)", metric: "holdout success n=200", base: 0.0, after: 0.915, delta: "+0.915±0.020", retention: "nominal -0.075±0.032", takt: null, cost: {episodes: 720, batches: null, usd: 1.29, human: none}}
+side_effects:
+  - "Exact over 0-5 N, overstates large forces (true 12 N read as ~18 N)."
+  - "Fault specific: hurts the no-bias case slightly (nominal -0.075)."
+failed_attempts: []
+sources:
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/a1/RESULTS_6.4.md
+confidence: high
+review: {by: "operator (seeded from report)", date: "2026-11-17", notes: "symptom tag weights estimated from the reports (not measured with wsp diagnose: the testbed has no contact-only cell)"}
+related: [p3-mlp-wrench-bias-retare]

@@ -1,0 +1,39 @@
+id: p3-mlp-localization-offset
+title: Constant hole-localisation (belief) offset of about 1 mm
+status: approved
+origin: injected
+policy_kinds: [mlp]
+task: FR5 peg-in-hole contact phase (sim), 41-dim state incl. belief-relative tip position
+symptoms:
+  text: >-
+    The peg lands on the surface next to the hole and the search spiral does not reach it: long searches, timeouts,
+    lateral force during sliding looks like high friction (rim contact). Inputs stay inside the training range.
+  tags: {"outcome:timeout": 0.7, "takt:long": 0.8, "motion:stall": 0.3, "end:contact": 0.9}
+diagnosis:
+  evidence:
+    - {what: "drop points (where contact starts) are biased in one lateral direction relative to the believed hole, consistently across episodes", observable: real_log}
+    - {what: "successful episodes are those where the search reached the biased side", observable: real_log}
+    - {what: "lateral/normal force ratio ~0.7-0.8 while sliding (misread as friction by 2/2 agents first)", observable: real_log}
+  discriminating_tests:
+    - {test: "friction vs offset: with an offset the high lateral force appears only at the rim side; with friction it appears in every direction", observable: real_log}
+    - {test: "rollout request with the belief shifted by the estimated offset", observable: rollout_request}
+cause: Constant error of the hole-position estimate (fixture / calibration), larger than the search pattern covers.
+fix:
+  edit_types: [affine_input, normalizer]
+  procedure:
+    - "Estimate the offset from logged contact/drop positions or from success/failure vs direction (logs)."
+    - "Re-centre the belief-relative inputs in the normaliser (offset of tip_rel x/y; for ODE also q_ref via J^-1)."
+    - "Optionally widen the effective search (scale lateral inputs, here x2.5 stiffness) so a residual offset is covered."
+  template: templates/affine_input_shift.py
+results:
+  - {run: "P3 round 1 cell_fce193 (pose_offset/2, MLP)", metric: "holdout success n=200", base: 0.070, after: 0.940, delta: "+0.870±0.024", retention: "nominal -0.260±0.040", takt: null, cost: {episodes: 2290, batches: null, usd: 2.16, human: none}}
+side_effects:
+  - "Hurts the no-offset case (nominal -0.26) because the compensation is fault specific; a stiffer search limits the damage (oracle exact shift: nominal -0.69)."
+failed_attempts:
+  - "First hypothesis was high friction (lateral/normal ratio) - wrong primary; revised after patch experiments."
+sources:
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/p3/RESULTS_round1.md
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/p3/cell_fce193/
+confidence: high
+review: {by: "operator (seeded from report)", date: "2026-11-17", notes: "symptom tag weights estimated from the reports (not measured with wsp diagnose: the testbed has no contact-only cell)"}
+related: [b-ode-localization-offset]

@@ -1,0 +1,42 @@
+id: p3-mlp-wrench-bias-retare
+title: Constant F/T sensor bias (bad tare) on the contact-force axis
+status: approved
+origin: injected
+policy_kinds: [mlp]
+task: FR5 peg-in-hole contact phase (sim), 41-dim state incl. tared wrist wrench
+symptoms:
+  text: >-
+    Success drops in a new cell although nothing visible changed. In free air (before contact) the measured wrench
+    is not ~0: one force channel sits at a constant offset (here Fz about -8 N). The policy behaves as if it were
+    already pressing, so insertion force/search is wrong.
+  tags: {"ood:wrench": 0.9, "outcome:timeout": 0.3, "outcome:abort_force": 0.2, "takt:long": 0.3}
+diagnosis:
+  evidence:
+    - {what: "free-air segment of every episode: mean wrench[2] = -8.0 N, std ~ noise floor (training data: ~0 N)", observable: real_log}
+    - {what: "wrench channel outside the training-data range before any contact (wsp ood)", observable: real_log}
+    - {what: "counterfactual: rolling out with wrench[2] shifted by +8 N restores success 8/20 -> 17/20", observable: sim_only}
+  discriminating_tests:
+    - {test: "offline replay with the input shift +8 N on wrench[2]: actions return to training-like values in free air", observable: real_log}
+    - {test: "small rollout request with the re-tared model (paired with base)", observable: rollout_request}
+cause: Constant additive bias on one F/T channel (sensor not re-tared / mount preload).
+fix:
+  edit_types: [affine_input, normalizer]
+  procedure:
+    - "Estimate the bias b from free-air samples of the logs (mean of the channel while not in contact)."
+    - "Fold it into the input normaliser: in_mean[ch] += b (linear input). Equivalent: first-layer bias -= W[:, ch] * b / in_std[ch]."
+    - "Confirm offline (replay) and with one small paired rollout batch."
+  template: templates/affine_input_shift.py
+results:
+  - {run: "P3 round 1 cell_e996b9 (wrench_bias/2)", metric: "holdout success n=200", base: 0.385, after: 0.910, delta: "+0.525±0.041", retention: "nominal -0.055±0.027", takt: null, cost: {episodes: 360, batches: null, usd: 0.68, human: none}}
+  - {run: "A1 6.4 asinh base (wrench_bias/2)", metric: "holdout success n=200", base: 0.0, after: 0.915, delta: "+0.915±0.020", retention: "nominal -0.075±0.032", takt: null, cost: {episodes: 720, batches: null, usd: 1.29, human: none}}
+side_effects:
+  - "Correct only while the bias is present: if the sensor is re-tared later, the compensation itself becomes a -b bias (nominal -0.055 / -0.075)."
+  - "Behind a nonlinear input transform (asinh force encoding) a shift is not exact: use a least-squares affine re-map of the transformed channel (A1 6.4: in_mean + in_std, exact over 0-5 N, overstates large forces)."
+failed_attempts: []
+sources:
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/p3/RESULTS_round1.md
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/a1/RESULTS_6.4.md
+  - /home/wook/Airlab/weight_as_policy/wap_pih/runs/p3/cell_e996b9/
+confidence: high
+review: {by: "operator (seeded from report)", date: "2026-11-17", notes: "symptom tag weights estimated from the reports (not measured with wsp diagnose: the testbed has no contact-only cell)"}
+notes: "Same fault on an ODE policy: see b-ode-wrench-bias-force-loop (the ODE base was already robust to it)."
